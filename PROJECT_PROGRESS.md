@@ -1,3 +1,18 @@
+## 2026-12-21 · 支付二维码 SCHOOL_UNAVAILABLE 本机排查
+
+### 已完成与验证
+
+- 按用户要求以 dev 的 961ac3a 源码在 Windows 本机测试。本人认证、唯一寝室绑定查询成功，建单前近两天 D04 待支付筛选返回 0 条。该结果仅表示此筛选下无可见记录。
+- 经用户明确授权，对唯一绑定寝室执行一次 1 元 D01，HTTP 200 并取得支付链接。E01 首次在发往学校之前失败。系统 DNS 返回 `198.18.0.0/15` 虚拟地址，直连解析器改查 `dns.google/resolve` 时发生 ReadTimeout，映射为 `SCHOOL_UNAVAILABLE`。不带票据的受理页检查也出现过相同错误。
+- 仅在测试进程内用阿里公共 DNS 的 HTTPS 查询核对支付域名，与此前 Google 成功查询的公网地址一致。使用校验结果继续同一订单，E01、E02、E03、E04 均为 HTTP 200，133 × 133 PNG 在内存解码确认为微信支付码。两次表单各发送一次，未扫码、未付款，学校可能保留未付订单。未保存账号、票据或二维码到测试记录。
+- 复用 SchoolOrders.send、PaymentFlow.advance 和正式 HTTP 客户端，单进程测试以本地一次性发送标记和内存状态替代服务端持久台账。模拟取码通过，另验证解析超时和学校 HTTP 503 都映射为 `SCHOOL_UNAVAILABLE`，前者向学校发送 0 次请求，学校响应读取超时映射为 `SCHOOL_TIMEOUT`。
+
+### 进行中、风险与下一步
+
+- 本次诊断完成，无测试阻塞。未改业务代码或部署，未验证运行环境与本机是否同因。直连模式遇到虚拟地址时仍依赖单个外部解析服务。启用项目学校代理时由代理解析，路径不同。
+- 如需修复，下一步验证在既有请求总时限内为虚拟地址解析加入备用 HTTPS 解析服务，保留公网校验、固定连接地址和支付写入不重放。
+- 主要模块为 `backend/services/school_adapter/` 下的 `infrastructure/dns.py`、`infrastructure/payment_transport.py`、`application/payment_orders.py` 和 `application/payment_flow.py`。
+
 ## 2026-11-11 · 0.23.5 同账号读取并行实施
 
 ### 已完成
