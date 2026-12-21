@@ -8,27 +8,25 @@ import httpx
 from services.common.errors import ErrorCode
 from services.common.http import ApiError
 
-from .dns import DestinationResolver, PinnedTransport
 from .payment_protocol import check_pay_url
 from .proxy_transport import RotatingProxyTransport
 from .transport import UA
 
 
 class PaymentTransport:
-    def __init__(self, limiter, *, transport=None, resolve=True, proxy_pool=None):
-        self.limiter, self.transport, self.resolve = limiter, transport, resolve
+    def __init__(self, limiter, *, transport=None, proxy_pool=None):
+        self.limiter, self.transport = limiter, transport
         self.proxy_pool = proxy_pool
-        self.resolver = DestinationResolver()
 
     def client(self):
         return httpx.AsyncClient(
             transport=self.transport or (
-                RotatingProxyTransport(self.proxy_pool)
-                if self.proxy_pool else PinnedTransport(self.resolver)
+                RotatingProxyTransport(self.proxy_pool) if self.proxy_pool else None
             ),
             trust_env=False,
             follow_redirects=False,
             headers={"User-Agent": UA, "Connection": "close"},
+            limits=httpx.Limits(max_connections=5),
         )
 
     async def request(self, client, method, url, deadline, **kwargs):
@@ -49,8 +47,6 @@ class PaymentTransport:
             parsed = check_pay_url(url)
             if parsed.hostname != origin:
                 raise ApiError(502, ErrorCode.SCHOOL_PROTOCOL_CHANGED, "学校支付跨站跳转不受支持")
-            if self.resolve and not self.proxy_pool:
-                await self.resolver.resolve(parsed.hostname)
             async with self.limiter.global_slot(deadline, pool="background"):
                 async with client.stream(
                     method,

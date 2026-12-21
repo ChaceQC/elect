@@ -63,9 +63,7 @@ async def fixture_apps():
     redis = Redis.from_url(adapter.runtime.redis_url.get_secret_value())
     adapter.redis = redis
     store = SharedStore(redis, crypto)
-    protocol = SchoolProtocol(
-        SchoolTransport(store, transport=httpx.MockTransport(school.handler), resolve=False)
-    )
+    protocol = SchoolProtocol(SchoolTransport(store, transport=httpx.MockTransport(school.handler)))
     repository = CredentialRepository(adapter.database, crypto)
     adapter.school_store, adapter.school_protocol, adapter.school_credentials = (
         store,

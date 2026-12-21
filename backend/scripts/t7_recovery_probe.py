@@ -90,7 +90,7 @@ async def after_backup(apps, state):
     school.tokens[cached["token"]] = payload["student_id"]
     adapter.school_protocol.transport.transport = httpx.MockTransport(school.handler)
     adapter.payment_transport = PaymentTransport(
-        adapter.school_store, transport=httpx.MockTransport(school.handler), resolve=False
+        adapter.school_store, transport=httpx.MockTransport(school.handler)
     )
     adapter.side_effect_policy = SideEffectPolicy(
         payment_order_writes=True, payment_form_writes=True

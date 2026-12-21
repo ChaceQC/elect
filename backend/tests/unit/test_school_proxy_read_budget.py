@@ -154,9 +154,7 @@ def test_direct_connection_failure_still_retries():
                 raise httpx.ConnectError("synthetic connection failure")
             return httpx.Response(200, json={"code": 200})
 
-        transport = SchoolTransport(
-            Limiter(), transport=httpx.MockTransport(handler), resolve=False
-        )
+        transport = SchoolTransport(Limiter(), transport=httpx.MockTransport(handler))
         sessions = make_sessions(transport)
         value = await read(sessions)
         assert value == {"code": 200}

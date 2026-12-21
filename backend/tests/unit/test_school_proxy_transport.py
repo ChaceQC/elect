@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -48,7 +48,8 @@ def transport_for(pool, handler, options):
 
 
 @pytest.mark.parametrize("failure", [httpx.ProxyError, httpx.ConnectError, httpx.ConnectTimeout])
-def test_failed_proxy_is_replaced_for_read_and_school_dns_is_not_required(failure):
+@patch("socket.getaddrinfo")
+def test_failed_proxy_is_replaced_for_read_and_school_dns_is_not_required(getaddrinfo, failure):
     async def verify():
         pool, seen, options = Pool(), [], []
 
@@ -61,7 +62,6 @@ def test_failed_proxy_is_replaced_for_read_and_school_dns_is_not_required(failur
         transport = SchoolTransport(
             Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
         )
-        transport.resolver.resolve = AsyncMock(side_effect=AssertionError("local DNS used"))
         deadline = Deadline(2)
         async with transport.client() as client:
             result = await transport.request(
@@ -70,6 +70,7 @@ def test_failed_proxy_is_replaced_for_read_and_school_dns_is_not_required(failur
                 headers={"Authorization": "Bearer synthetic"},
             )
         assert result.status_code == 200 and len(seen) == 2
+        getaddrinfo.assert_not_called()
         assert [row[0] for row in seen] == [lease.url for lease in pool.leases]
         assert all(row[1:] == ("sdgl.hbue.edu.cn", "Bearer synthetic") for row in seen)
         assert pool.invalidated == [pool.leases[0]] and deadline.proxy_retry_used
@@ -235,7 +236,8 @@ def test_proxied_redirect_still_rejects_unregistered_target():
 
 
 @pytest.mark.parametrize("kind", [SchoolTransport, PaymentTransport])
-def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(kind):
+@patch("socket.getaddrinfo")
+def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(getaddrinfo, kind):
     async def verify():
         pool, calls, options = Pool(), [], []
 
@@ -251,7 +253,6 @@ def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(kind):
         transport = kind(
             Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
         )
-        transport.resolver.resolve = AsyncMock(side_effect=AssertionError("local DNS used"))
         url = (
             "https://rz.hbue.edu.cn/authserver/login" if kind is SchoolTransport
             else "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx?prePayId=synthetic"
@@ -259,6 +260,7 @@ def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(kind):
         async with transport.client() as client:
             response = await transport.request(client, "GET", url, Deadline(2))
         assert response.status_code == 200 and len(calls) == 2
+        getaddrinfo.assert_not_called()
         assert len(options) == 1 and not pool.invalidated
 
     asyncio.run(verify())

@@ -28,7 +28,6 @@ def test_school_429_publishes_shared_cooldown_with_remaining_ttl():
             transport=httpx.MockTransport(
                 lambda request: httpx.Response(429, headers={"retry-after": "45"})
             ),
-            resolve=False,
         )
         async with transport.client() as client:
             with pytest.raises(ApiError) as first:

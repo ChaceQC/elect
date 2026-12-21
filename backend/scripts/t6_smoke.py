@@ -165,7 +165,7 @@ async def main():
     adapter = apps["school_adapter"].state
     adapter.school_protocol.transport.transport = httpx.MockTransport(school.handler)
     adapter.payment_transport = PaymentTransport(
-        adapter.school_store, transport=httpx.MockTransport(school.handler), resolve=False
+        adapter.school_store, transport=httpx.MockTransport(school.handler)
     )
     policy = SideEffectPolicy(
         payment_order_writes=True, payment_form_writes=True, payment_acceptance_passed=True

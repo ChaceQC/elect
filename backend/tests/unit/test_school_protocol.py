@@ -77,7 +77,7 @@ def test_cas_cookies_callbacks_and_sdgl_are_isolated():
 
     async def run():
         protocol = SchoolProtocol(
-            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler), resolve=False)
+            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler))
         )
         challenge = await protocol.challenge()
         assert await protocol.authenticate(
@@ -106,7 +106,7 @@ def test_disallowed_redirect_is_never_requested(target):
 
     async def run():
         protocol = SchoolProtocol(
-            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler), resolve=False)
+            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler))
         )
         with pytest.raises(ApiError):
             await protocol.challenge()
@@ -123,7 +123,6 @@ def test_non_json_authenticated_read_does_not_become_empty_data():
                 transport=httpx.MockTransport(
                     lambda request: httpx.Response(200, text="<html>login</html>")
                 ),
-                resolve=False,
             )
         )
         with pytest.raises(ApiError) as error:
@@ -149,7 +148,7 @@ def test_gzip_is_decompressed_once_and_cas_text_json_is_validated():
 
     async def run():
         protocol = SchoolProtocol(
-            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler), resolve=False)
+            SchoolTransport(Limiter(), transport=httpx.MockTransport(handler))
         )
         assert (await protocol.challenge()).image == IMAGE
 

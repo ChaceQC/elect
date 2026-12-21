@@ -10,7 +10,6 @@ import httpx
 from services.common.errors import ErrorCode
 from services.common.http import ApiError
 
-from .dns import DestinationResolver, PinnedTransport
 from .proxy_transport import RotatingProxyTransport
 
 HOSTS = {"rz.hbue.edu.cn", "sdgl.hbue.edu.cn"}
@@ -29,7 +28,7 @@ class Deadline:
         return seconds
 
 
-async def check_destination(url, *, resolve=True, resolver=None):
+def check_destination(url):
     parsed = urlsplit(str(url))
     if (
         parsed.scheme != "https"
@@ -39,8 +38,7 @@ async def check_destination(url, *, resolve=True, resolver=None):
         or parsed.password
     ):
         raise ApiError(502, ErrorCode.SCHOOL_PROTOCOL_CHANGED, "学校跳转地址不受支持")
-    if resolve:
-        await (resolver or DestinationResolver()).resolve(parsed.hostname)
+    return parsed
 
 
 def parse_json(response, *, authenticated=False, check_code=True, allow_text_json=False):
@@ -69,16 +67,14 @@ def parse_json(response, *, authenticated=False, check_code=True, allow_text_jso
 
 
 class SchoolTransport:
-    def __init__(self, limiter, *, transport=None, resolve=True, proxy_pool=None):
-        self.limiter, self.transport, self.resolve = limiter, transport, resolve
+    def __init__(self, limiter, *, transport=None, proxy_pool=None):
+        self.limiter, self.transport = limiter, transport
         self.proxy_pool = proxy_pool
-        self.resolver = DestinationResolver()
 
     def client(self):
         return httpx.AsyncClient(
             transport=self.transport or (
-                RotatingProxyTransport(self.proxy_pool)
-                if self.proxy_pool else PinnedTransport(self.resolver)
+                RotatingProxyTransport(self.proxy_pool) if self.proxy_pool else None
             ),
             follow_redirects=False,
             trust_env=False,
@@ -117,11 +113,8 @@ class SchoolTransport:
     async def _request(
         self, client, method, url, deadline, authenticated, read_timeout, kwargs, pool
     ):
-        origin = urlsplit(str(url)).hostname
+        origin = check_destination(url).hostname
         for hop in range(7):
-            await check_destination(
-                url, resolve=self.resolve and not self.proxy_pool, resolver=self.resolver
-            )
             timeout = httpx.Timeout(min(read_timeout, deadline.remaining()), connect=3, pool=2)
             async with self.limiter.global_slot(deadline, pool=pool):
                 async with client.stream(method, url, timeout=timeout, **kwargs) as response:
@@ -152,13 +145,8 @@ class SchoolTransport:
                         "学校认证跳转异常",
                     )
                 target = urljoin(str(result.url), result.headers.get("location", ""))
-                await check_destination(
-                    target, resolve=self.resolve and not self.proxy_pool, resolver=self.resolver
-                )
-                if (
-                    "Authorization" in kwargs.get("headers", {})
-                    and urlsplit(target).hostname != origin
-                ):
+                destination = check_destination(target)
+                if "Authorization" in kwargs.get("headers", {}) and destination.hostname != origin:
                     raise ApiError(502, ErrorCode.SCHOOL_PROTOCOL_CHANGED, "学校跳转不受支持")
                 url, kwargs = target, {"extensions": kwargs["extensions"]}
                 continue
