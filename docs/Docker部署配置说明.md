@@ -32,6 +32,20 @@ CI将前后端检查/构建和三组容器验证拆到独立运行器；每组�
 
 基础compose.yaml不再含build，开发机的ELECT_IMAGE_MODE=local通过compose.sh加载compose.build.yaml。下面源码构建命令只供开发机/历史升级参考；目标机以固定镜像手册为准。
 
+## 后端镜像构建
+
+从 0.23.8 起，`backend/Dockerfile` 默认使用清华大学 PyPI 镜像 `https://pypi.tuna.tsinghua.edu.cn/simple`。CI 和本地 Compose 从源码构建后端镜像时均使用该默认值。构建不会改写宿主机的 `backend/uv.lock`。
+
+仓库锁文件保留官方源。清华镜像沿用 PyPI 的包路径，构建时只在镜像内的锁文件副本中替换索引和下载地址。生产依赖和测试依赖均使用 `uv sync --locked`，保留仓库锁定的版本和文件哈希。无需在服务器运行 `uv lock`。
+
+要为单次构建切回 PyPI 官方源，在仓库根目录执行以下命令。
+
+```sh
+docker build --build-arg UV_DEFAULT_INDEX=https://pypi.org/simple -t elect-backend:local backend
+```
+
+构建发布镜像时，仍须通过 `--build-arg` 传入 `ELECT_BUILD_VERSION` 和 `ELECT_BUILD_REVISION`，分别指定版本和源提交。
+
 ## 轻量组合与统一入口
 
 在公开env中设置`ELECT_DEPLOYMENT_MODE=combined`后，`deploy/compose.sh`自动加入`compose.low-resource.yaml`；默认standalone为原30个长期容器。七域API与后台各共用一个Python进程，邮件发送独立；Gateway无数据库。可选SMTP定向通道另加1个，须先配置Secret并显式设`ELECT_SMTP_DIRECT_ENABLED=true`，不能自动照搬本机网络。

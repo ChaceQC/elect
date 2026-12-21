@@ -5,13 +5,20 @@ WORKDIR /app
 
 FROM base AS dependencies
 COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
+ARG UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX} UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,id=elect-uv,target=/root/.cache/uv,sharing=locked uv sync --locked --no-dev
+# TUNA mirrors PyPI's /packages/ paths. Keep the locked versions and hashes.
+RUN --mount=type=cache,id=elect-uv,target=/root/.cache/uv,sharing=locked \
+    if [ "$UV_DEFAULT_INDEX" = "https://pypi.tuna.tsinghua.edu.cn/simple" ]; then \
+        sed -i -e 's|https://pypi\.org/simple|https://pypi.tuna.tsinghua.edu.cn/simple|g' \
+               -e 's|https://files\.pythonhosted\.org/packages/|https://pypi.tuna.tsinghua.edu.cn/packages/|g' uv.lock; \
+    fi && uv sync --locked --no-dev
 
 FROM dependencies AS test
 RUN --mount=type=cache,id=elect-uv,target=/root/.cache/uv,sharing=locked uv sync --locked
 COPY . .
+COPY --from=dependencies /app/uv.lock ./
 ENV PATH="/app/.venv/bin:$PATH"
 CMD ["uv", "run", "pytest", "-q"]
 
