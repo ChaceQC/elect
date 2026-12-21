@@ -67,8 +67,8 @@ def proxied_sessions(pool, handler):
     def factory(**options):
         return httpx.MockTransport(lambda request: handler(options["proxy"], request))
 
-    wire = RotatingProxyTransport(pool, factory=factory)
-    transport = SchoolTransport(Limiter(), transport=wire, proxy_pool=pool)
+    wire = RotatingProxyTransport({"https": pool}, factory=factory)
+    transport = SchoolTransport(Limiter(), transport=wire)
     return make_sessions(transport)
 
 

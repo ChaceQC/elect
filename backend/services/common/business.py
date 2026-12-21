@@ -94,9 +94,12 @@ async def initialize(app, service):
         )
         app.state.redis = redis
         store = SharedStore(redis, crypto)
-        proxy_pool = (
-            ProxyPool(store, ProxySettings.from_env()) if app.state.school_proxy_enabled else None
-        )
+        proxy_pool = None
+        if app.state.school_proxy_enabled:
+            settings = ProxySettings.from_env()
+            proxy_pool = {
+                scheme: ProxyPool(store, settings, scheme=scheme) for scheme in ("http", "https")
+            }
         app.state.school_proxy_pool = proxy_pool
         protocol = SchoolProtocol(SchoolTransport(store, proxy_pool=proxy_pool))
         repository = CredentialRepository(app.state.database, crypto)

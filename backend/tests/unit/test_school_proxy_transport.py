@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from test_school_proxy import SETTINGS, Clock, FakeStore
 
 from services.common.http import ApiError
 from services.common.runtime import school_proxy_enabled
 from services.school_adapter.infrastructure.payment_transport import PaymentTransport
+from services.school_adapter.infrastructure.proxy import ProxyPool
 from services.school_adapter.infrastructure.proxy_transport import RotatingProxyTransport
 from services.school_adapter.infrastructure.transport import Deadline, SchoolTransport
 
@@ -39,12 +41,12 @@ class Pool:
         self.index = 1
 
 
-def transport_for(pool, handler, options):
+def transport_for(pools, handler, options):
     def factory(**kwargs):
         options.append(kwargs)
         return httpx.MockTransport(lambda request: handler(kwargs["proxy"], request))
 
-    return RotatingProxyTransport(pool, factory=factory)
+    return RotatingProxyTransport(pools, factory=factory)
 
 
 @pytest.mark.parametrize("failure", [httpx.ProxyError, httpx.ConnectError, httpx.ConnectTimeout])
@@ -60,7 +62,7 @@ def test_failed_proxy_is_replaced_for_read_and_school_dns_is_not_required(getadd
             return httpx.Response(200, json={"code": 200, "data": []})
 
         transport = SchoolTransport(
-            Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
+            Limiter(), transport=transport_for({"https": pool}, handler, options),
         )
         deadline = Deadline(2)
         async with transport.client() as client:
@@ -90,9 +92,8 @@ def test_proxy_failure_never_replays_post(kind, failure):
             calls.append(request)
             raise failure("synthetic unknown dispatch")
 
-        transport = kind(
-            Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
-        )
+        scheme = "https" if kind is SchoolTransport else "http"
+        transport = kind(Limiter(), transport=transport_for({scheme: pool}, handler, options))
         url = (
             "https://sdgl.hbue.edu.cn/api/base/order/phonePay" if kind is SchoolTransport
             else "http://cwcwx.hbue.edu.cn/zhifu/PayMain.aspx?prePayId=synthetic"
@@ -116,7 +117,7 @@ def test_school_response_keeps_proxy(status):
             calls.append(proxy)
             return httpx.Response(status, text="synthetic")
 
-        wire = transport_for(pool, handler, options)
+        wire = transport_for({"https": pool}, handler, options)
         async with httpx.AsyncClient(transport=wire) as client:
             result = await client.get(
                 "https://sdgl.hbue.edu.cn/api/getInfo",
@@ -141,7 +142,7 @@ def test_proxy_407_retries_read_with_new_lease(method):
                 return response
             return httpx.Response(200)
 
-        wire = transport_for(pool, handler, options)
+        wire = transport_for({"https": pool}, handler, options)
         deadline = Deadline(2)
         async with httpx.AsyncClient(transport=wire) as client:
             result = await client.request(
@@ -167,7 +168,7 @@ def test_non_proxy_failure_keeps_lease_and_propagates(failure):
             calls.append(proxy)
             raise failure("synthetic upstream failure")
 
-        wire = transport_for(pool, handler, options)
+        wire = transport_for({"https": pool}, handler, options)
         deadline = Deadline(2)
         with pytest.raises(failure):
             async with httpx.AsyncClient(transport=wire) as client:
@@ -192,7 +193,7 @@ def test_final_proxy_failure_invalidates_latest_lease(failure):
                 raise httpx.ConnectError("synthetic connection failure")
             return httpx.Response(407)
 
-        wire = transport_for(pool, handler, options)
+        wire = transport_for({"https": pool}, handler, options)
         deadline = Deadline(2)
         async with httpx.AsyncClient(transport=wire) as client:
             if failure == "connection":
@@ -222,7 +223,7 @@ def test_proxied_redirect_still_rejects_unregistered_target():
             return httpx.Response(302, headers={"location": "https://example.invalid/"})
 
         transport = SchoolTransport(
-            Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
+            Limiter(), transport=transport_for({"https": pool}, handler, options),
         )
         with pytest.raises(ApiError):
             async with transport.client() as client:
@@ -250,9 +251,8 @@ def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(getaddrinfo,
                 )})
             return httpx.Response(200, text="synthetic")
 
-        transport = kind(
-            Limiter(), proxy_pool=pool, transport=transport_for(pool, handler, options),
-        )
+        scheme = "https" if kind is SchoolTransport else "http"
+        transport = kind(Limiter(), transport=transport_for({scheme: pool}, handler, options))
         url = (
             "https://rz.hbue.edu.cn/authserver/login" if kind is SchoolTransport
             else "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx?prePayId=synthetic"
@@ -266,6 +266,46 @@ def test_allowed_redirect_keeps_proxy_budget_and_reuses_the_same_ip(getaddrinfo,
     asyncio.run(verify())
 
 
+def test_payment_redirect_selects_proxy_per_url_and_reuses_each_lease():
+    async def verify():
+        clock, types, calls, options = Clock(), [], [], []
+        store = FakeStore(clock)
+
+        def provider(request):
+            proxy_type = request.url.params["type"]
+            types.append(proxy_type)
+            return httpx.Response(200, json={
+                "status": "success", "data": [{"ip": "8.8.8.8", "port": 8000 + int(proxy_type)}],
+            })
+
+        def handler(proxy, request):
+            calls.append((request.url.scheme, httpx.URL(proxy).port))
+            if len(calls) == 1:
+                target = request.url.copy_with(scheme="https")
+                return httpx.Response(302, headers={"location": str(target)})
+            return httpx.Response(200)
+
+        pools = {
+            scheme: ProxyPool(
+                store, SETTINGS, scheme=scheme,
+                transport=httpx.MockTransport(provider), clock=clock,
+            )
+            for scheme in ("http", "https")
+        }
+        wire = transport_for(pools, handler, options)
+        transport = PaymentTransport(Limiter(), transport=wire)
+        url = "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx?prePayId=synthetic"
+        async with transport.client() as client:
+            deadline = Deadline(2)
+            await transport.request(client, "GET", url, deadline)
+            await transport.request(client, "GET", url, deadline)
+        assert types == ["1", "2"]
+        assert calls == [("http", 8001), ("https", 8002), ("http", 8001)]
+        assert len(options) == 2 and not deadline.proxy_retry_used
+
+    asyncio.run(verify())
+
+
 def test_proxy_stream_failure_keeps_the_same_lease():
     class BrokenStream(httpx.AsyncByteStream):
         async def __aiter__(self):
@@ -275,7 +315,7 @@ def test_proxy_stream_failure_keeps_the_same_lease():
     async def verify():
         pool, options = Pool(), []
         wire = transport_for(
-            pool, lambda *_: httpx.Response(200, stream=BrokenStream()), options,
+            {"https": pool}, lambda *_: httpx.Response(200, stream=BrokenStream()), options,
         )
         with pytest.raises(httpx.ReadError):
             async with httpx.AsyncClient(transport=wire) as client:

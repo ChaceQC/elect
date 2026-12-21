@@ -1,5 +1,7 @@
 # AGENTS.md
 
+0.23.7 学校代理按目标 URL 逐跳选择 HTTP（type=1）或 HTTPS（type=2）。覆盖 0.23.1 只拼接密钥的旧规则，提取时设置 type 和 secret，保留其余参数。两类代理的 Redis 租约、提取锁和失败退避独立，原截止时间、一次换 IP 重试和 POST 不重放保持。无新配置、迁移或 API 字段。见 docs/decisions/学校代理与小时批次采集.md。
+
 0.23.6 学校和支付直连交给 HTTPX 使用系统 DNS，删除应用层预解析、Google DoH、公网 IP 筛选和固定 IP 连接。逐跳目标限制、TLS 校验和写入不重放保持。显式代理仍由代理解析学校域名，供应商返回的代理 IP 仍校验。见 docs/decisions/T2认证与读取.md。
 
 0.23.5同学校账号最多并行两路读取，其中B02至多一路；认证、恢复和学校写入独占账号。Room的B02类（binding_sync、balance_refresh）与history类各最多一个有效租约，可并行；付款后余额保留独立根读取，激活发布及重放不覆盖较新的token。原deadline、代理重试、余额观测顺序、预算与学校全局10/后台8槽、Room四槽、监控直连/代理各四槽、Payment回查两槽及数据库池2+1保持。无API字段、迁移、新配置或依赖变化；现有部署未升级，升级时先停旧Adapter和Room后台，不得混跑新旧版本，详见docs/decisions/查询额度间隔与并发改进方案.md。

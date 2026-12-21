@@ -6,9 +6,6 @@ import pytest
 from services.common.errors import ErrorCode
 from services.common.http import ApiError
 from services.school_adapter.infrastructure.proxy import (
-    FAILURE_KEY,
-    LEASE_KEY,
-    LOCK_KEY,
     PUBLISH,
     RELEASE,
     ProxyPool,
@@ -68,20 +65,22 @@ SETTINGS = ProxySettings(
 )
 
 
-@pytest.mark.parametrize(("endpoint", "query"), [
+@pytest.mark.parametrize(("scheme", "proxy_type", "endpoint", "query"), [
     (
-        "MeasureApi.ashx",
-        "orderId=synthetic-order&action=EAPI&number=9&format=txt&type=3"
-        "&jsonMeta=0&extra=first&extra=second",
+        "http", "1", "MeasureApi.ashx",
+        "orderId=synthetic-order&action=EAPI&number=9&format=txt&type=2"
+        "&jsonMeta=0&extra=first&extra=second&secret=old",
     ),
     (
-        "BMeasureApi.ashx",
-        "orderId=synthetic-order&action=BEAPI&number=9&format=txt&type=3"
+        "https", "2", "BMeasureApi.ashx",
+        "orderId=synthetic-order&action=BEAPI&number=9&format=txt&type=1"
         "&jsonMeta=0&extra=first&extra=second",
     ),
-    ("MeasureApi.ashx", "orderId=synthetic-order"),
+    ("https", "2", "MeasureApi.ashx", "orderId=synthetic-order"),
 ])
-def test_shared_fetch_preserves_parameters_and_expires_from_request_start(endpoint, query):
+def test_shared_fetch_preserves_parameters_and_expires_from_request_start(
+    scheme, proxy_type, endpoint, query,
+):
     async def run():
         clock, calls = Clock(), []
         store = FakeStore(clock)
@@ -91,9 +90,11 @@ def test_shared_fetch_preserves_parameters_and_expires_from_request_start(endpoi
             assert request.method == "GET"
             assert all(value == 5 for value in request.extensions["timeout"].values())
             assert request.url.path == f"/tools/{endpoint}"
-            assert request.url.params.multi_items() == [
-                *httpx.QueryParams(query).multi_items(), ("secret", "synthetic-secret"),
-            ]
+            params = request.url.params
+            assert params.get_list("type") == [proxy_type]
+            assert params.get_list("secret") == [SETTINGS.secret]
+            expected = httpx.QueryParams(query).remove("type").remove("secret")
+            assert params.remove("type").remove("secret").multi_items() == expected.multi_items()
             await asyncio.sleep(0.02)
             clock.now += 4
             return httpx.Response(200, json={
@@ -105,7 +106,10 @@ def test_shared_fetch_preserves_parameters_and_expires_from_request_start(endpoi
             f"https://api3.ydaili.cn/tools/{endpoint}?{query}",
             SETTINGS.secret,
         )
-        pools = [ProxyPool(store, settings, transport=transport, clock=clock) for _ in range(4)]
+        pools = [
+            ProxyPool(store, settings, scheme=scheme, transport=transport, clock=clock)
+            for _ in range(4)
+        ]
         leases = await asyncio.gather(*(pool.get(Deadline(10)) for pool in pools))
         assert len(calls) == 1
         assert all(lease == leases[0] for lease in leases)
@@ -114,7 +118,7 @@ def test_shared_fetch_preserves_parameters_and_expires_from_request_start(endpoi
         assert lease.acquired_at == calls[0]
         assert lease.expires_at == calls[0] + 60
         assert store.published_ttls == [56_000]
-        assert store.values[LEASE_KEY][1] == lease.expires_at
+        assert store.values[pools[0].lease_key][1] == lease.expires_at
         assert await pools[0].get(Deadline(10)) == lease
         clock.now = lease.expires_at
         assert (await pools[0].get(Deadline(10))).acquired_at == lease.expires_at
@@ -141,11 +145,13 @@ def test_supplier_expiry_controls_lease_and_ttl(expiry, lifetime):
             clock.now += 4
             return httpx.Response(200, json={"status": "success", "data": [item]})
 
-        pool = ProxyPool(store, SETTINGS, transport=httpx.MockTransport(provider), clock=clock)
+        pool = ProxyPool(
+            store, SETTINGS, scheme="https", transport=httpx.MockTransport(provider), clock=clock,
+        )
         lease = await pool.get(Deadline(1))
         assert lease.expires_at == calls[0] + lifetime
         assert store.published_ttls == [(lifetime - 4) * 1000]
-        assert store.values[LEASE_KEY][1] == lease.expires_at
+        assert store.values[pool.lease_key][1] == lease.expires_at
         assert await pool.get(Deadline(1)) == lease
         clock.now = lease.expires_at
         assert (await pool.get(Deadline(1))).acquired_at == lease.expires_at
@@ -163,7 +169,7 @@ def test_empty_supplier_expiry_falls_back_to_60_seconds(expiry):
             "status": "success",
             "data": [{"ip": "8.8.8.8", "port": 8080, "expire_time": expiry}],
         }))
-        pool = ProxyPool(store, SETTINGS, transport=transport, clock=clock)
+        pool = ProxyPool(store, SETTINGS, scheme="https", transport=transport, clock=clock)
         lease = await pool.get(Deadline(1))
         assert lease.expires_at == lease.acquired_at + 60
 
@@ -177,7 +183,7 @@ def test_invalidation_compares_complete_lease_even_when_address_is_reused():
         transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
             "status": "success", "data": [{"ip": "8.8.8.8", "port": 8080}],
         }))
-        pool = ProxyPool(store, SETTINGS, transport=transport, clock=clock)
+        pool = ProxyPool(store, SETTINGS, scheme="https", transport=transport, clock=clock)
         old = await pool.get(Deadline(1))
         await pool.invalidate(old)
         new = await pool.get(Deadline(1))
@@ -185,7 +191,7 @@ def test_invalidation_compares_complete_lease_even_when_address_is_reused():
         await pool.invalidate(old)
         assert await pool.get(Deadline(1)) == new
         await pool.invalidate(new)
-        assert store.read(LEASE_KEY) is None
+        assert store.read(pool.lease_key) is None
 
     asyncio.run(run())
 
@@ -218,7 +224,9 @@ def test_supplier_failure_is_retryable_and_does_not_expose_request_or_response(r
                 raise response
             return response
 
-        pool = ProxyPool(store, SETTINGS, transport=httpx.MockTransport(provider), clock=clock)
+        pool = ProxyPool(
+            store, SETTINGS, scheme="https", transport=httpx.MockTransport(provider), clock=clock,
+        )
         with pytest.raises(ApiError) as caught:
             await pool.get(Deadline(1))
         assert (caught.value.status, caught.value.code, caught.value.retryable) == (
@@ -226,9 +234,9 @@ def test_supplier_failure_is_retryable_and_does_not_expose_request_or_response(r
         )
         assert "synthetic-secret" not in str(caught.value)
         assert "synthetic-response" not in str(caught.value)
-        assert store.read(LOCK_KEY) is None
-        assert store.read(LEASE_KEY) is None
-        assert store.values[FAILURE_KEY] == ("1", clock() + 5)
+        assert store.read(pool.lock_key) is None
+        assert store.read(pool.lease_key) is None
+        assert store.values[pool.failure_key] == ("1", clock() + 5)
 
     asyncio.run(run())
 
@@ -241,11 +249,13 @@ def test_caller_deadline_cancels_fetch_and_releases_lock():
         async def provider(request):
             await asyncio.sleep(1)
 
-        pool = ProxyPool(store, SETTINGS, transport=httpx.MockTransport(provider), clock=clock)
+        pool = ProxyPool(
+            store, SETTINGS, scheme="https", transport=httpx.MockTransport(provider), clock=clock,
+        )
         with pytest.raises(ApiError) as caught:
             await pool.get(Deadline(0.03))
         assert caught.value.status == 503 and caught.value.retryable
-        assert store.read(LOCK_KEY) is None
+        assert store.read(pool.lock_key) is None
 
     asyncio.run(run())
 
@@ -261,11 +271,13 @@ def test_expired_fetch_lock_cannot_publish_stale_lease():
                 "status": "success", "data": [{"ip": "8.8.8.8", "port": 8080}],
             })
 
-        pool = ProxyPool(store, SETTINGS, transport=httpx.MockTransport(provider), clock=clock)
+        pool = ProxyPool(
+            store, SETTINGS, scheme="https", transport=httpx.MockTransport(provider), clock=clock,
+        )
         with pytest.raises(ApiError) as caught:
             await pool.get(Deadline(1))
         assert caught.value.status == 503 and caught.value.retryable
-        assert store.read(LEASE_KEY) is None
+        assert store.read(pool.lease_key) is None
 
     asyncio.run(run())
 

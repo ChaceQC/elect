@@ -1,4 +1,4 @@
-"""易代理短租约：Redis 跨进程共享，提取时间计入有效期。"""
+"""易代理短租约按目标协议在 Redis 跨进程共享，提取时间计入有效期。"""
 
 import asyncio
 import ipaddress
@@ -14,9 +14,6 @@ import httpx
 from services.common.errors import ErrorCode
 from services.common.http import ApiError
 
-LEASE_KEY = "school_adapter:proxy:lease"
-LOCK_KEY = "school_adapter:proxy:fetch_lock"
-FAILURE_KEY = "school_adapter:proxy:fetch_failure"
 RELEASE = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
@@ -69,8 +66,13 @@ class ProxyLease:
 
 
 class ProxyPool:
-    def __init__(self, store, settings, *, transport=None, clock=time.time):
+    def __init__(self, store, settings, *, scheme, transport=None, clock=time.time):
         self.store, self.settings, self.transport, self.clock = store, settings, transport, clock
+        self.proxy_type = {"http": "1", "https": "2"}[scheme]
+        prefix = f"school_adapter:proxy:{scheme}"
+        self.lease_key = f"{prefix}:lease"
+        self.lock_key = f"{prefix}:fetch_lock"
+        self.failure_key = f"{prefix}:fetch_failure"
 
     async def get(self, deadline):
         try:
@@ -88,7 +90,7 @@ class ProxyPool:
                 return lease
 
             token = secrets.token_urlsafe(24)
-            if not await self.store.call("set", LOCK_KEY, token, nx=True, ex=8):
+            if not await self.store.call("set", self.lock_key, token, nx=True, ex=8):
                 await asyncio.sleep(min(0.1, deadline.remaining()))
                 continue
             try:
@@ -106,21 +108,22 @@ class ProxyPool:
                         )
                 except (ApiError, asyncio.CancelledError):
                     await self.store.call(
-                        "eval", PUBLISH, 2, LOCK_KEY, FAILURE_KEY, token, "1", 5000
+                        "eval", PUBLISH, 2, self.lock_key, self.failure_key, token, "1", 5000
                     )
                     raise
                 if not await self.store.call(
-                    "eval", PUBLISH, 2, LOCK_KEY, LEASE_KEY, token, lease.serialize(), ttl_ms
+                    "eval", PUBLISH, 2, self.lock_key, self.lease_key,
+                    token, lease.serialize(), ttl_ms,
                 ):
                     raise ApiError(
                         503, ErrorCode.DEPENDENCY_UNAVAILABLE, "学校代理暂时不可用", True
                     )
                 return lease
             finally:
-                await self.store.call("eval", RELEASE, 1, LOCK_KEY, token)
+                await self.store.call("eval", RELEASE, 1, self.lock_key, token)
 
     async def _cached(self):
-        value = await self.store.call("get", LEASE_KEY)
+        value = await self.store.call("get", self.lease_key)
         if value:
             try:
                 lease = ProxyLease(**json.loads(value))
@@ -130,7 +133,7 @@ class ProxyPool:
                 raise ApiError(
                     503, ErrorCode.DEPENDENCY_UNAVAILABLE, "学校代理缓存异常", True
                 ) from None
-        if await self.store.call("get", FAILURE_KEY):
+        if await self.store.call("get", self.failure_key):
             raise ApiError(
                 503, ErrorCode.DEPENDENCY_UNAVAILABLE, "学校代理暂时不可用", True,
                 retry_after_seconds=5,
@@ -139,7 +142,9 @@ class ProxyPool:
 
     async def _fetch(self, timeout):
         acquired_at = self.clock()
-        url = httpx.URL(self.settings.api_url).copy_merge_params({"secret": self.settings.secret})
+        url = httpx.URL(self.settings.api_url).copy_merge_params(
+            {"type": self.proxy_type, "secret": self.settings.secret}
+        )
         request = httpx.Request(
             "GET", url,
             extensions={"timeout": dict.fromkeys(("connect", "read", "write", "pool"), timeout)},
@@ -184,4 +189,4 @@ class ProxyPool:
         return ProxyLease(f"http://{address}:{port}", acquired_at, expires_at)
 
     async def invalidate(self, lease):
-        await self.store.call("eval", RELEASE, 1, LEASE_KEY, lease.serialize())
+        await self.store.call("eval", RELEASE, 1, self.lease_key, lease.serialize())
