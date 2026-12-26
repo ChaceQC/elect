@@ -29,6 +29,7 @@
 
 - Windows Python 3.12.10 定向单元测试 143 项通过（覆盖全部 `test_school_*.py`、`test_payment_polling_roles.py`、`test_payment_check_window_rules.py`，含新增 `test_school_proxy_socks5.py`）；`test_payment_records`/`test_payment_history` 因本机 Windows venv 缺少 `tzdata` 未在本机收集。
 - 使用正式 `ProxyPool`、`RotatingProxyTransport`、`Socks5Transport`、`PaymentTransport` 与 `SchoolTransport` 对真实易代理执行严格只读验证：`type=3` 访问 `http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx`（含携带 `Content-Type` 复用租约）均返回 200（0.30–0.55 秒），`type=3` 向 `http://httpbin.org/post` 发送 8KB `__VIEWSTATE` 表单 + `Content-Type` + `Cookie` + `Referer` 返回 200 且回显完整，`type=2` 访问 `https://sdgl.hbue.edu.cn/api/getInfo` 返回 200（0.61 秒）；4 个抽样 `type=3` 节点访问 `cwcwx` 全部返回 200（0.28–1.37 秒）；`auth.txt` 经 `type=2` 只读登录、B02 与 D04 查询通过。未创建任何订单、未提交学校支付表单、未记录或输出任何密钥/账号/代理 IP。
+- 0.23.9 首次 `dev` CI（run 51916152555）因 `test_school_proxy_socks5.py` 中对单调时钟剩余 `connect` 超时做了精确 `== 6` 断言而在 Linux 纳秒精度时钟下失败（其余 530 项后端用例与前端构建均通过）；已改为 `pytest.approx(6, abs=0.5)` 并在本机复跑定向单测与 Ruff 通过，重推 `dev` 复验 CI。
 - Ruff 检查、uv 离线锁检查、前后端版本对齐、模板仅注释变更与 `git diff --check` 通过。
 
 ## 2026-12-21 · 0.23.8 后端 Docker 构建默认使用清华 PyPI 镜像

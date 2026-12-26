@@ -98,7 +98,9 @@ def test_socks5_transport_forwards_post_with_content_type_and_cookies(getaddrinf
             )
         assert response.status_code == 200 and response.text == "ok"
         assert client.cookies.get("ASP.NET_SessionId") == "synthetic"
-        assert backend.targets == [("8.8.8.8", 1080, 6)]
+        assert len(backend.targets) == 1
+        assert backend.targets[0][:2] == ("8.8.8.8", 1080)
+        assert backend.targets[0][2] == pytest.approx(6, abs=0.5)
         getaddrinfo.assert_not_called()
         host_bytes = b"cwcwx.hbue.edu.cn"
         expected_prefix = (
