@@ -3,6 +3,8 @@ import { ApiClient, ApiError } from '../../src/api/client.js'
 import { OperationController, clearRecovery } from '../../src/api/intents.js'
 import { isTerminal, pollInterval } from '../../src/api/operations.js'
 import { VersionedDraft } from '../../src/lib/versionedDraft.js'
+import { QueryObserver } from '@tanstack/react-query'
+import { createQueryClient, refreshQueryPrefixes } from '../../src/app/queryClient.js'
 import { resourceKey } from '../../src/app/queryKeys.js'
 import { moneyLabel, validateAmount } from '../../src/lib/money.js'
 import { shanghaiDate, validDateRange } from '../../src/lib/dates.js'
@@ -146,4 +148,42 @@ it('一个组件完成或取消订单后，另一个组件不从旧内存复活�
   const memory = new OperationController(user, undefined, null)
   memory.create('/payment-orders', { binding_id: order, amount: '1.00' }, 'order')
   expect(memory.restore()).toHaveLength(1)
+})
+
+it('refreshQueryPrefixes 会中止首次加载中的旧读请求并立即拉取最新数据', async () => {
+  const client = createQueryClient()
+  /** @type {(value: string) => void} */
+  let resolveFirst = () => {}
+  let firstAborted = false
+  let calls = 0
+  const observer = new QueryObserver(client, {
+    queryKey: ['balance', user, order],
+    queryFn: ({ signal }) => {
+      calls += 1
+      if (calls === 1) {
+        return new Promise((resolve, reject) => {
+          resolveFirst = resolve
+          signal.addEventListener('abort', () => {
+            firstAborted = true
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+      }
+      return Promise.resolve('93.12')
+    },
+  })
+  const unsubscribe = observer.subscribe(() => {})
+  try {
+    expect(calls).toBe(1)
+    refreshQueryPrefixes(client, user, ['balance'])
+    expect(firstAborted).toBe(true)
+    expect(calls).toBe(2)
+    resolveFirst('98.76')
+    await vi.waitFor(() => {
+      expect(client.getQueryData(['balance', user, order])).toBe('93.12')
+    })
+  } finally {
+    unsubscribe()
+    client.clear()
+  }
 })

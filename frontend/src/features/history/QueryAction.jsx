@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { ApiError } from '../../api/client.js'
+import { refreshQueryPrefixes } from '../../app/queryClient.js'
 import { useOperation } from '../../hooks/useOperation.js'
 import { useRequestIntent } from '../../hooks/useRequestIntent.js'
 import { StatusBlock } from '../../components/feedback/StatusBlock.jsx'
@@ -92,9 +93,7 @@ export function useQueryAction({ path, body = {}, label, operationId, autoRefres
 
   const operation = useOperation('operation', intent?.id ?? null, value => {
     if (intent) controller?.forget(intent.key)
-    for (const key of ['balance', 'consumption', 'overview', 'bindings', 'samples']) {
-      void cache.invalidateQueries({ queryKey: [key, user?.id] })
-    }
+    refreshQueryPrefixes(cache, user?.id, ['balance', 'consumption', 'overview', 'bindings', 'samples'])
     if (value.state === 'failed') {
       setRateLimitedError(false)
       setError('本次查询未完成，已保留最近成功数据。')

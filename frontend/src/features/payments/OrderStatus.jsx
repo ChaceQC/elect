@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, CheckCircle2, Clock, Copy, Loader2, XCircle } from 'lucide-react'
 import { apiClient } from '../../api/client.js'
 import { isTerminal, pollInterval } from '../../api/operations.js'
+import { refreshQueryPrefixes } from '../../app/queryClient.js'
 import { StatusBlock } from '../../components/feedback/StatusBlock.jsx'
 import { useToast } from '../../components/feedback/Toast.jsx'
 import { usePollingWindow } from '../../hooks/usePollingWindow.js'
@@ -167,9 +168,7 @@ export function OrderStatus({ id, hideRoomName = false, onStartNew }) {
     }
     void cache.invalidateQueries({ queryKey: ['payment-capabilities', user?.id, order.binding_id] })
     if (order.paid_confirmed) {
-      for (const prefix of ['balance', 'overview', 'bindings', 'binding-view']) {
-        void cache.invalidateQueries({ queryKey: [prefix, user?.id] })
-      }
+      refreshQueryPrefixes(cache, user?.id, ['balance', 'overview', 'bindings', 'binding-view'])
     }
   }, [order, controller, cache, user?.id, id])
 

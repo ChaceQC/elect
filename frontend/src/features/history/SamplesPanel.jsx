@@ -156,7 +156,6 @@ export function SamplesPanel({ bindingId, range, page, onPageChange }) {
         page={page}
         total={samples.total}
         pageSize={samples.page_size}
-        busy={query.isFetching}
         canNext={Boolean(activeSnapshot)}
         onPageChange={nextPage => onPageChange(nextPage)}
       />

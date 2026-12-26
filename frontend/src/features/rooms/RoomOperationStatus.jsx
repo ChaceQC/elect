@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useOperation } from '../../hooks/useOperation.js'
+import { refreshQueryPrefixes } from '../../app/queryClient.js'
 import { useRequestIntent } from '../../hooks/useRequestIntent.js'
 import { StatusBlock } from '../../components/feedback/StatusBlock.jsx'
 import { PollingNotice } from '../../components/feedback/PollingNotice.jsx'
@@ -83,9 +84,7 @@ export function RoomOperationStatus({ id, onDismiss }) {
   const cache = useQueryClient()
   const { controller } = useRequestIntent()
   const terminal = useCallback(() => {
-    for (const name of ['bindings', 'monitor', 'binding-view', 'overview']) {
-      void cache.invalidateQueries({ queryKey: [name, user?.id] })
-    }
+    refreshQueryPrefixes(cache, user?.id, ['bindings', 'monitor', 'binding-view', 'overview'])
     for (const intent of controller?.restore() ?? []) {
       if (intent.id === id) controller?.forget(intent.key)
     }

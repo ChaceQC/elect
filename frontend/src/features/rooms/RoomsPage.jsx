@@ -305,7 +305,6 @@ export function RoomsPage() {
           page={page}
           total={data.total}
           pageSize={10}
-          busy={query.isFetching}
           summary={`共 ${data.total} 间寝室`}
           onPageChange={setPage}
         />

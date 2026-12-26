@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
 import { apiClient } from '../../api/client.js'
+import { refreshQueryPrefixes } from '../../app/queryClient.js'
 import { StatusBlock } from '../../components/feedback/StatusBlock.jsx'
 import { PollingNotice } from '../../components/feedback/PollingNotice.jsx'
 import { useOperation } from '../../hooks/useOperation.js'
@@ -48,9 +49,7 @@ export function RunControls({ monitor }) {
 
   const operation = useOperation('run', intent?.id ?? null, () => {
     if (intent) controller?.forget(intent.key)
-    for (const key of ['monitor', 'balance', 'samples', 'overview', 'bindings']) {
-      void cache.invalidateQueries({ queryKey: [key, user?.id] })
-    }
+    refreshQueryPrefixes(cache, user?.id, ['monitor', 'balance', 'samples', 'overview', 'bindings'])
   })
 
   const run = /** @type {Run|undefined} */ (operation.data) ?? monitor.current_run ?? monitor.last_run

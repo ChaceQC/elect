@@ -230,7 +230,6 @@ export function PaymentRecordsPanel({ bindingId, range }) {
         page={currentPage}
         total={records.items.length}
         pageSize={10}
-        busy={query.isFetching}
         onPageChange={setPage}
       />
     </>}
