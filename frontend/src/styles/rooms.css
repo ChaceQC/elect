@@ -1,41 +1,369 @@
-.room-toolbar { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
-.search-box { display: flex; align-items: center; gap: 10px; border: 1px solid #dbe8f3; border-radius: 7px; padding: 0 12px; color: #84a2b9; max-width: 410px; flex: 1; }
-.search-box:focus-within { outline: 3px solid #579ed6; outline-offset: 0; }
-.search-box input:focus-visible { outline: none; }
-.search-box input { border: 0; margin: 0; background: none; width: 100%; padding: 12px 0; outline-offset: 0; }
-.room-list { list-style: none; margin: 0; padding: 0; }
-.room-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 23px 0; border-bottom: 1px solid #e5edf5; }
-.room-row:last-child { border-bottom: 0; }
-.room-name { min-width: 0; }
-.room-name h3 { overflow-wrap: anywhere; }
-.room-icon { background: #e5f2fd; color: #7aafd3; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 9px; flex-shrink: 0; }
-.room-balance { margin-left: auto; text-align: right; margin-right: 25px; }
-.room-balance .muted { display: block; font-size: 10px; margin-bottom: 6px; }
-.room-balance strong { font-size: 17px; font-weight: 500; }
-.room-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 100%; font-size: 11px; }
-.room-actions button { min-height: 34px; padding: 6px 10px; font-size: 11px; }
-.room-list-footer { border-top: 1px solid #e5edf5; padding-top: 16px; }
-.room-list-footer p { font-size: 11px; }
-.room-section { font-size: 12px; }
-.room-section .search-label { display: block; margin: 16px 0 12px; }
-.room-section > button { margin: 12px 0; }
-.filter-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
-.filter-steps button { font-size: 12px; padding: 8px 12px; }
-.filter-list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; max-height: 280px; overflow-y: auto; }
-.filter-list button { width: 100%; text-align: left; }
-.selected-candidate { border: 1px solid var(--border); border-radius: 10px; background: #edf6fd; padding: 20px; margin-top: 16px; }
-.selected-candidate p { margin: 8px 0 12px; }
-.payment-room { display: flex; align-items: center; gap: 15px; background: #edf6fd; padding: 17px; border-radius: 8px; font-size: 13px; }
-.payment-amount { display: grid; gap: 6px; margin: 22px 0 14px; }
-.payment-presets { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
-.payment-presets button { flex: 1; padding: 10px; color: #6b95b5; }
-.payment-presets .selected { background: #e3f2fd; border-color: #9dc9ea; color: #4c84ad; }
-.payment-order { margin-top: 16px; overflow-wrap: anywhere; font-size: 13px; }
-.payment-order > p { margin: 12px 0; }
-.payment-qr { display: grid; justify-items: start; gap: 8px; margin: 16px 0; }
-.payment-qr img { max-width: 100%; height: auto; border-radius: 8px; }
-@media (max-width: 1100px) { .room-balance { margin-right: 5px; } }
-@media (max-width: 760px) { .room-toolbar { flex-wrap: wrap; gap: 12px; } .search-box { flex-basis: 100%; } .room-toolbar > button { font-size: 11px; } .room-row { gap: 12px; } .room-row h3 { font-size: 13px; } .room-balance { margin-right: 0; } .room-row > .pill, .room-row > .quiet { margin-left: 58px; } .room-actions { flex-wrap: wrap; gap: 8px; justify-content: flex-start; margin-left: 58px; width: calc(100% - 58px); } }
-.first-bind { min-height: 65dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 28px; }
-.large-icon { display: grid; place-items: center; color: #7aafd3; background: #e5f2fd; border-radius: 22px; padding: 25px; }
-.selected-candidate > button { margin-top: 16px; }
+.ops-tray {
+  margin-bottom: 18px;
+  display: grid;
+  gap: 8px;
+}
+.ops-tray-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+.ops-tray-list {
+  display: grid;
+  gap: 8px;
+}
+.ops-tray-list .status-block {
+  margin: 0;
+}
+.op-status-wrap {
+  position: relative;
+}
+.op-has-dismiss .status-block {
+  padding-right: 48px;
+}
+.op-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 6px;
+}
+
+.room-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  margin-bottom: 8px;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  background: var(--surface);
+  max-width: 420px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.search-box:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.search-box input {
+  border: 0;
+  margin: 0;
+  background: none;
+  width: 100%;
+  padding: 11px 0;
+  font-size: 14px;
+}
+.search-box input:focus-visible {
+  outline: none;
+}
+
+.room-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.room-card.room-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "icon name balance badge"
+    ". actions actions actions";
+  align-items: center;
+  gap: 12px 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.room-card.room-row:last-child {
+  border-bottom: 0;
+}
+.room-card.room-row > .room-icon {
+  grid-area: icon;
+}
+.room-name {
+  grid-area: name;
+  min-width: 0;
+}
+.room-name h3 {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.room-name .muted {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.room-balance {
+  grid-area: balance;
+  text-align: right;
+  min-width: 0;
+}
+.room-balance .muted {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.room-balance strong {
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.room-default-slot {
+  grid-area: badge;
+  justify-self: end;
+}
+.room-default-slot > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.room-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.room-actions > button,
+.room-actions > .button-link,
+.room-actions > .payment-entry > button {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.room-section {
+  font-size: 13px;
+}
+.filter-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.step-chip {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.step-chip.step-current {
+  background: var(--soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 650;
+}
+.step-sep {
+  color: var(--muted);
+}
+
+.candidate-toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.candidate-toolbar .search-label {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.candidate-toolbar > button {
+  flex-shrink: 0;
+}
+
+.filter-list-box {
+  height: 232px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  padding: 8px;
+}
+.filter-placeholder {
+  display: grid;
+  gap: 10px;
+  padding: 8px 4px;
+}
+.filter-skeleton {
+  height: 38px;
+}
+.filter-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 8px;
+}
+.filter-empty .status-block {
+  margin: 0;
+  width: 100%;
+}
+
+.filter-list {
+  list-style: none;
+  padding: 4px;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+.filter-list button {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.filter-list button.selected {
+  background: var(--soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.candidate-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: 14px;
+  padding-top: 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.selected-candidate {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 14px 16px;
+}
+.selected-candidate-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.selected-candidate-info strong {
+  font-size: 15px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.selected-candidate-info .muted {
+  font-size: 12px;
+}
+
+.binding-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.binding-confirm p {
+  font-size: 13px;
+}
+
+.remove-confirm-check {
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.room-detail-card .actions {
+  margin-top: 18px;
+}
+.room-info-list {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.room-info-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef4fa;
+  font-size: 13px;
+}
+.room-info-list > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.room-info-list dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.room-info-list dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.first-bind {
+  min-height: 65dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 20px;
+  padding: 24px 12px;
+}
+.large-icon {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 22px;
+  padding: 24px;
+}
+
+@media (max-width: 860px) {
+  .room-toolbar > .search-box {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .room-card.room-row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-areas:
+      "icon name"
+      "balance badge"
+      "actions actions";
+    gap: 12px;
+  }
+  .room-balance {
+    text-align: left;
+  }
+  .room-actions {
+    justify-content: flex-start;
+  }
+  .candidate-toolbar > button {
+    width: 100%;
+  }
+}

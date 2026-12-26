@@ -6,7 +6,8 @@ export const QueryRefreshContext = createContext(/** @type {Set<string>|null} */
 /** @param {{children: import('react').ReactNode}} props */
 export function QueryRefreshProvider({ children }) {
   const { user } = useSession()
-  // 导航、日期和粒度切换共享本轮记录；重新登录或浏览器重载开始新一轮。
-  const attempted = useMemo(() => user ? new Set() : null, [user])
+  const userId = user?.id ?? null
+  // 导航、日期和粒度切换共享本轮记录；仅切换账号、重新登录或浏览器重载开始新一轮。
+  const attempted = useMemo(() => (userId ? new Set() : null), [userId])
   return <QueryRefreshContext.Provider value={attempted}>{children}</QueryRefreshContext.Provider>
 }

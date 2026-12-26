@@ -21,7 +21,7 @@ for (const width of [1440, 375]) {
     await page.goto('/overview')
     await expect(page.locator('.consumption-chart canvas')).toBeVisible()
     await expect(page.locator('.balance-amount')).toHaveText('¥86.42')
-    const nav = await page.getByRole('navigation').boundingBox()
+    const nav = await page.getByRole('navigation', { name: '主导航' }).boundingBox()
     const main = await page.locator('main').boundingBox()
     // 防止再次退回手机底部导航或桌面满宽纵向堆叠。
     if (width < 760) expect(nav.y + nav.height).toBeLessThan(main.y)
@@ -33,9 +33,13 @@ for (const width of [1440, 375]) {
       if (name === 'details') {
         await expect(page.locator('.consumption-chart canvas')).toBeVisible()
         const amount = await page.locator('.balance-amount').boundingBox()
-        const payment = await page.getByRole('button', { name: '充值电费' }).boundingBox()
-        expect(payment.x).toBeGreaterThan(amount.x)
-        expect(payment.y).toBeLessThan(amount.y + amount.height)
+        const payment = await page.getByRole('button', { name: '充值暂不可用' }).boundingBox()
+        if (width > 860) {
+          expect(payment.x).toBeGreaterThan(amount.x)
+          expect(payment.y).toBeLessThan(amount.y + amount.height)
+        } else {
+          expect(payment.y).toBeGreaterThanOrEqual(amount.y + amount.height)
+        }
       }
       if (name === 'rooms') await expect(page.locator('.room-card')).toHaveCount(1)
       if (name === 'monitor') await expect(page.getByLabel('提醒邮箱', { exact: true })).toHaveValue('fixture@example.invalid')
@@ -57,11 +61,12 @@ for (const width of [1440, 375]) {
     await expect(page.getByRole('button', { name: '2026-08-31', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: '打开开始日期日历' })).toBeFocused()
-    await expect(page.getByRole('button', { name: '充值电费' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '充值暂不可用' })).toBeDisabled()
     await expect(page.getByText('支付暂未开放', { exact: true })).toBeVisible()
     await capture(page, width, 'payment-unavailable')
     await page.getByRole('button', { name: '我的账户' }).click()
-    await page.getByRole('button', { name: '退出应用', exact: true }).click()
+    await page.getByRole('button', { name: '退出登录', exact: true }).click()
+    await page.getByRole('button', { name: '确认退出', exact: true }).click()
     await expect(page.getByRole('form', { name: '学校账号登录' })).toBeVisible()
     await expect(page.getByAltText('学校算式验证码')).toBeVisible()
     await capture(page, width, 'login')

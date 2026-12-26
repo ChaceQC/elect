@@ -98,7 +98,7 @@ it('受理未知沿用原键和原日期，429刷新后仍等待且不自动循�
   })
   server.use(http.post('/api/v1' + path, limited))
   const view = mount()
-  await screen.findByText(/请至少等待 60 秒/)
+  await screen.findByText(/请 60 秒后再试/)
   expect(screen.getByText(/已有历史同步等待处理/)).toBeInTheDocument()
   expect(limited).toHaveBeenCalledTimes(1)
   const request = limited.mock.calls[0][0].request
@@ -106,7 +106,7 @@ it('受理未知沿用原键和原日期，429刷新后仍等待且不自动循�
   expect(await request.json()).toEqual(previousRange)
   view.unmount()
   mount()
-  await screen.findByText(/请至少等待/)
+  await screen.findByText(/请 \d+ 秒后再试/)
   fireEvent.click(screen.getByText('刷新资料'))
   await act(async () => {})
   expect(limited).toHaveBeenCalledTimes(1)

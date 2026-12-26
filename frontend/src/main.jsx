@@ -10,6 +10,7 @@ import './styles/dashboard.css'
 import './styles/history.css'
 import './styles/calendar.css'
 import './styles/rooms.css'
+import './styles/payments.css'
 import './styles/monitor.css'
 
 const root = document.getElementById('app')

@@ -31,7 +31,7 @@ it('删除目标冻结，明确确认后只发一次DELETE，默认边界可见'
   await waitFor(() => expect(apiClient.csrfToken).toBe(me.csrf_token))
   const button = screen.getByRole('button', { name: '确认删除绑定' })
   expect(button).toBeDisabled()
-  expect(screen.getByText(/监控先暂停旧目标/)).toBeInTheDocument()
+  expect(screen.getByText(/监控会先暂停等待你重新选择默认寝室/)).toBeInTheDocument()
   fireEvent.click(screen.getByLabelText('我确认解除该寝室的学校绑定'))
   fireEvent.click(button); fireEvent.click(button)
   await waitFor(() => expect(count).toBe(1))
@@ -45,10 +45,10 @@ it('未知删除自动查询进度，确认解除与清空默认分开显示', a
     state: done ? 'succeeded' : 'unknown', binding_status: done ? 'removed' : 'unknown',
     default_status: done ? 'confirmed' : 'switching', error_code: null }))))
   render(<AppProviders><RoomOperationStatus id={id} /></AppProviders>)
-  await screen.findByText('学校解绑：结果尚未确认')
+  await screen.findByText('删除绑定结果尚未确认')
   expect(screen.getByText(/请勿重复提交/)).toBeInTheDocument()
   done = true
   expect(screen.queryByRole('button', { name: '查询最新进度' })).not.toBeInTheDocument()
-  await screen.findByText('解绑状态：学校已解除绑定', {}, { timeout: 4000 })
-  expect(screen.getByText('默认状态：已清空默认，监控等待新目标')).toBeInTheDocument()
+  await screen.findByText('删除绑定已完成', {}, { timeout: 4000 })
+  expect(screen.getByText('学校已解除绑定，原默认寝室已清空，请重新选择默认寝室。')).toBeInTheDocument()
 })

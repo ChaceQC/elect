@@ -1,0 +1,484 @@
+/* 充值缴费专用样式（独立于 rooms.css，避免跨模块样式耦合） */
+.payment-entry {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+}
+.payment-entry .field-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.payment-entry-inline {
+  flex-direction: row;
+  align-items: center;
+  max-width: none;
+}
+.payment-retry-button {
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.payment-room {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.payment-room > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.payment-room > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.payment-amount {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 12px;
+}
+.payment-amount input {
+  margin-top: 0;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.payment-rules-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.payment-amount .form-error {
+  margin: 0;
+}
+
+.payment-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.payment-presets button {
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #265980;
+  white-space: nowrap;
+}
+.payment-presets button.selected {
+  background: var(--soft);
+  border-color: var(--accent);
+  color: var(--accent-active);
+  font-weight: 650;
+}
+
+.payment-order {
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  display: grid;
+  gap: 14px;
+}
+.payment-order > p {
+  margin: 0;
+}
+.payment-order .status-block {
+  margin: 0;
+}
+.payment-order .inline-alert {
+  margin-top: 0;
+}
+
+/* 3 步充值进度条 */
+.order-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 12px 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.order-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  min-width: 0;
+}
+.order-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: calc(50% + 16px);
+  right: calc(-50% + 16px);
+  height: 2px;
+  background: var(--border-strong);
+}
+.order-step-done:not(:last-child)::after {
+  background: var(--success-ink);
+}
+.order-step-badge {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 650;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+}
+.order-step-label {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  font-weight: 500;
+}
+.order-step-current .order-step-badge {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.order-step-current .order-step-label {
+  color: var(--ink);
+  font-weight: 650;
+}
+.order-step-done .order-step-badge {
+  background: var(--success-ink);
+  border-color: var(--success-ink);
+  color: #ffffff;
+}
+.order-step-done .order-step-label {
+  color: var(--success-ink);
+  font-weight: 600;
+}
+.order-step-warning .order-step-badge {
+  background: var(--warning-ink);
+  border-color: var(--warning-ink);
+  color: #ffffff;
+}
+.order-step-warning .order-step-label {
+  color: var(--warning-ink);
+  font-weight: 650;
+}
+.order-step-error .order-step-badge {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+.order-step-error .order-step-label {
+  color: var(--danger-ink);
+  font-weight: 650;
+}
+
+/* 订单状态头 */
+.order-status-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #f6fafe;
+}
+.order-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--soft);
+  color: var(--accent);
+}
+.order-status-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.order-status-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.order-status-title {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ink);
+  margin: 0;
+}
+.order-status-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink);
+  margin: 0;
+}
+.order-status-success {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+.order-status-success .order-status-icon {
+  background: #d5efe0;
+  color: var(--success-ink);
+}
+.order-status-success .order-status-title,
+.order-status-success .order-status-desc {
+  color: var(--success-ink);
+}
+.order-status-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+.order-status-warning .order-status-icon {
+  background: #f8e5b8;
+  color: var(--warning-ink);
+}
+.order-status-warning .order-status-title,
+.order-status-warning .order-status-desc {
+  color: var(--warning-ink);
+}
+.order-status-error {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+.order-status-error .order-status-icon {
+  background: #f9d8d8;
+  color: var(--danger-ink);
+}
+.order-status-error .order-status-title,
+.order-status-error .order-status-desc {
+  color: var(--danger-ink);
+}
+
+/* 订单元信息与复制按钮 */
+.order-meta {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.order-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.order-meta-label {
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.order-meta-value {
+  color: var(--ink);
+  font-size: 13px;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.order-meta-amount {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.order-id-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.order-id-group code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.payment-order .copy-button {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* 收银台二维码卡片 */
+.payment-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  margin: 0;
+  padding: 20px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fafcff;
+}
+.payment-qr-header {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.payment-qr-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .3px;
+}
+.payment-qr-amount {
+  font-size: clamp(26px, 6vw, 32px);
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.payment-qr-guide {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-active);
+}
+.payment-qr-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #14263810;
+  max-width: 100%;
+}
+.payment-qr img {
+  display: block;
+  width: min(220px, 100%);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.payment-qr-placeholder {
+  width: min(220px, 100%);
+  min-height: 168px;
+  padding: 20px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.payment-qr-placeholder > svg {
+  color: var(--accent);
+}
+.payment-qr-tip {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.6;
+}
+.payment-qr-deadline {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.payment-qr .status-block,
+.payment-qr .inline-alert {
+  width: 100%;
+  text-align: left;
+}
+.payment-qr-actions {
+  justify-content: center;
+}
+
+/* 恢复与停止处理区 */
+.order-recovery,
+.order-cancellation {
+  display: grid;
+  gap: 10px;
+}
+.order-recovery .actions,
+.order-cancellation .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.order-recovery .inline-alert {
+  margin-top: 8px;
+}
+.order-actions {
+  justify-content: flex-end;
+}
+.order-footer-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .payment-qr {
+    padding: 16px 14px;
+  }
+  .order-stepper {
+    padding: 10px 6px;
+    gap: 4px;
+  }
+  .order-step:not(:last-child)::after {
+    left: calc(50% + 14px);
+    right: calc(-50% + 14px);
+  }
+  .order-status-head {
+    padding: 12px;
+  }
+  .order-meta {
+    padding: 12px;
+  }
+  .order-meta-row {
+    align-items: flex-start;
+  }
+}

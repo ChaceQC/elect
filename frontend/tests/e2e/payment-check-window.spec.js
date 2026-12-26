@@ -32,13 +32,13 @@ for (const width of [1440, 375]) {
     })
     await page.goto('/rooms')
     await page.getByRole('button', { name: '查看原充值订单' }).click()
-    await expect(page.getByText('正在取得原订单二维码…')).toBeVisible()
+    await expect(page.getByText('正在获取付款码…')).toBeVisible()
     current = { ...current, check_paused: true }
     await page.clock.fastForward(2100)
     const resume = page.getByRole('button', { name: '继续核对原订单' })
     await expect(resume).toBeVisible()
-    await expect(page.getByText('自动核对已达到时限并暂停，原订单仍保留，学校支付结果尚未确认。')).toBeVisible()
-    await expect(page.getByText('正在取得原订单二维码…')).toHaveCount(0)
+    await expect(page.getByText('超过 15 分钟未查到付款结果，已暂停自动核对。已付款请点“继续核对原订单”；未付款想重下请点“停止处理此订单”。')).toBeVisible()
+    await expect(page.getByText('正在获取付款码…')).toHaveCount(0)
     const stoppedReads = reads, stoppedQrReads = qrReads
     await page.clock.fastForward(120_000)
     expect(reads).toBe(stoppedReads)
@@ -53,7 +53,7 @@ for (const width of [1440, 375]) {
     await page.screenshot({ path: testInfo.outputPath(`payment-paused-${width}.png`), fullPage: true })
     await resume.click()
     await expect(resume).toHaveCount(0)
-    await expect(page.getByText('学校结果尚未确认，后台会继续核对原订单。')).toBeVisible()
+    await expect(page.getByText('学校暂未返回明确结果，后台会自动继续核对，请勿重复下单。')).toBeVisible()
     expect(resumes).toEqual([{ expected_version: 1 }])
     expect(creates).toBe(0)
     const resumedReads = reads
@@ -61,7 +61,8 @@ for (const width of [1440, 375]) {
     await expect.poll(() => reads).toBeGreaterThan(resumedReads)
     current = { ...current, state: 'paid_confirmed', paid_confirmed: true, balance_refresh_state: 'succeeded' }
     await page.clock.fastForward(2100)
-    await expect(page.getByText('学校已确认支付')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '支付成功' })).toBeVisible()
+    await expect(page.getByText('支付成功，已刷新最新余额。')).toBeVisible()
     const completedReads = reads
     await page.clock.fastForward(60_000)
     expect(reads).toBe(completedReads)

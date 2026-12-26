@@ -43,14 +43,25 @@ it('日历箭头跨月保持焦点，选择范围只改草稿，Esc返回触发�
   expect(screen.queryByRole('group', { name: '选择结束日期' })).not.toBeInTheDocument()
 })
 
-it('通过日历修改开始日期时遵循366天上限，月切换后日期可用键盘继续选择', () => {
+it('通过日历修改开始日期时遵循366天上限，月切换后焦点留在翻月按钮且日期可用键盘继续选择', () => {
   calibrateTime('2026-10-01T12:00:00+08:00')
   render(<DateRangePicker range={{ start_date: '2026-09-02', end_date: '2026-10-01' }} onApply={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '打开开始日期日历' }))
-  fireEvent.click(screen.getByRole('button', { name: '上个月' }))
-  expect(screen.getByRole('button', { name: '2026-08-01' })).toHaveFocus()
-  for (let i = 0; i < 12; i++) fireEvent.click(screen.getByRole('button', { name: '上个月' }))
+  const prevMonth = screen.getByRole('button', { name: '上个月' })
+  prevMonth.focus()
+  fireEvent.click(prevMonth)
+  expect(prevMonth).toHaveFocus()
+  expect(screen.getByRole('button', { name: '2026-08-01' })).toHaveAttribute('tabindex', '0')
+  for (let i = 0; i < 12; i++) fireEvent.click(prevMonth)
   fireEvent.click(screen.getByRole('button', { name: '2025-08-01' }))
   expect(screen.getByLabelText('结束日期', { exact: true })).toHaveValue('2026-08-01')
   expect(screen.getByRole('button', { name: '2026-08-02' })).toBeDisabled()
+})
+
+it('快捷日期点击直接应用范围，不留待应用状态', () => {
+  calibrateTime('2026-10-01T12:00:00+08:00')
+  const apply = vi.fn()
+  render(<DateRangePicker range={{ start_date: '2026-09-02', end_date: '2026-10-01' }} onApply={apply} />)
+  fireEvent.click(screen.getByRole('button', { name: '最近7天' }))
+  expect(apply).toHaveBeenCalledWith({ start_date: '2026-09-25', end_date: '2026-10-01' })
 })

@@ -10,6 +10,7 @@ import { useSession } from '../../src/features/auth/SessionProvider.jsx'
 import { apiClient } from '../../src/api/client.js'
 import { OperationController } from '../../src/api/intents.js'
 import { agreement, bindings, captcha, envelope } from '../fixtures/t2.js'
+import { monitor } from '../fixtures/t3.js'
 
 /** @typedef {import('../../src/api/generated').components['schemas']['Me']} Me */
 /** @param {string} id @returns {Me} */
@@ -21,6 +22,7 @@ const first = user('0199a10c-0000-7000-8000-000000000001')
 const second = user('0199a10c-0000-7000-8000-000000000002')
 const server = setupServer(
   http.get('/api/v1/room-bindings', () => HttpResponse.json(envelope(bindings))),
+  http.get('/api/v1/monitor', () => HttpResponse.json(envelope(monitor()))),
   http.get('/api/v1/auth/agreement', () => HttpResponse.json(envelope(agreement))),
   http.post('/api/v1/auth/captcha', () => HttpResponse.json(envelope(captcha()))),
 )

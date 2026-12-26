@@ -1,22 +1,49 @@
 import { StatusBlock } from '../../components/feedback/StatusBlock.jsx'
+import { timestampLabel } from '../../lib/dates.js'
+import { errorCodeLabel } from '../../lib/errors.js'
 
-/** @param {string|null} value */
-const when = value => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '暂无'
+const NOTIFICATION_STATES = {
+  idle: '暂无发送记录',
+  pending: '等待发送',
+  sending: '正在发送',
+  sent: '已发送',
+  email_failed: '发送失败',
+  delivery_unknown: '发送结果不确定',
+  cancelled: '已取消',
+}
+
 /** @param {{notification: import('../../api/generated').components['schemas']['NotificationSummary']}} props */
 export function NotificationStatus({ notification }) {
-  const states = { idle: '暂无发送', pending: '等待发送', sending: '发送中', sent: '邮件服务器已接收',
-    email_failed: '发送失败', delivery_unknown: '投递结果未知', cancelled: '已取消' }
-  return <section aria-label="邮件投递状态">
-    <p>邮件状态：{states[notification.state]} · 正在处理 {notification.in_flight_count} 封</p>
-    <p>最近服务器接收：{when(notification.last_sent_at)}</p>
-    {notification.next_retry_at && <p>邮件下次重试：{when(notification.next_retry_at)}</p>}
-    {notification.last_error_code && <p>最近邮件错误：{notification.last_error_code}</p>}
-    {notification.state === 'email_failed' && <StatusBlock title="邮件发送失败" error>
-      <p>请检查提醒邮箱或联系管理员。失败状态不会被显示为已送达。</p>
+  const stateLabel = NOTIFICATION_STATES[notification.state] ?? '状态未知'
+  return <section className="notification-status" aria-label="邮件提醒状态">
+    <dl className="monitor-kv">
+      <div>
+        <dt>邮件提醒</dt>
+        <dd>
+          {stateLabel}
+          {notification.in_flight_count > 0 && `（正在发送 ${notification.in_flight_count} 封）`}
+        </dd>
+      </div>
+      <div>
+        <dt>最近发送</dt>
+        <dd className="tabular">{timestampLabel(notification.last_sent_at)}</dd>
+      </div>
+      {notification.next_retry_at && <div>
+        <dt>下次重试</dt>
+        <dd className="tabular">{timestampLabel(notification.next_retry_at)}</dd>
+      </div>}
+      {notification.last_error_code && <div>
+        <dt>失败原因</dt>
+        <dd>{errorCodeLabel(notification.last_error_code, '邮件发送异常')}</dd>
+      </div>}
+    </dl>
+    {!notification.delivery_enabled && <p className="muted">当前环境暂未开启邮件发送，仅记录监控结果。</p>}
+    {notification.state === 'sent' && <p className="muted">邮件已发送，如未收到请检查垃圾邮件箱。</p>}
+    {notification.state === 'email_failed' && <StatusBlock title="邮件发送失败" tone="error" compact>
+      <p>请检查提醒邮箱是否填写正确；如多次失败，请联系管理员排查。</p>
     </StatusBlock>}
-    {notification.delivery_unknown_count > 0 && <StatusBlock title="有邮件投递结果未知" error>
-      <p>{notification.delivery_unknown_count} 封邮件可能已被服务器接收，已占用提醒名额，不会自动重复发送。请核对收件箱和垃圾邮件。</p>
+    {notification.delivery_unknown_count > 0 && <StatusBlock title="部分邮件发送结果不确定" tone="warning" compact>
+      <p>有 {notification.delivery_unknown_count} 封邮件可能已发出，已计入提醒次数，系统不会自动重发。请检查收件箱和垃圾邮件箱。</p>
     </StatusBlock>}
-    {notification.state === 'sent' && <p className="muted">服务器接收不代表邮箱最终送达或已阅读。</p>}
   </section>
 }

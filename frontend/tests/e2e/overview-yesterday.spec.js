@@ -55,7 +55,7 @@ for (const width of [1440, 375]) {
     ]) {
       current = item
       await page.reload()
-      await expect(card.locator('.stat-value')).toHaveText(`${item.amount ?? '—'}元`)
+      await expect(card.locator('.stat-value')).toHaveText(item.amount == null ? '—' : `${item.amount}元`)
       if (item.estimated != null) await expect(card).toContainText('含余额变化估算')
       else await expect(card).not.toContainText('含余额变化估算')
       if (item.amount == null) await expect(card).toContainText('昨日消费尚未取得')

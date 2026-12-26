@@ -70,11 +70,11 @@ it('409展示新的服务端值并保留草稿，明确确认版本后才能保�
   const interval = await screen.findByLabelText('采集间隔（整数分钟）')
   fireEvent.change(interval, { target: { value: '75' } })
   fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
-  await screen.findByText('请核对最新保存的设置')
+  await screen.findByText('当前生效设置已更新，请核对以下差异')
   expect(interval).toHaveValue('75')
-  expect(screen.getByText(/采集间隔 1440 分钟/)).toBeInTheDocument()
+  expect(screen.getByText('当前生效：1440 分钟')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '保存设置' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '按最新设置继续保存草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '以当前为基础继续编辑' }))
   fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
   await screen.findByText('监控设置已保存。')
   expect(writes.map(body => body.expected_version)).toEqual([1, 2])
@@ -88,16 +88,18 @@ it('背景读取与默认目标变化不能覆盖草稿，重新确认新目标�
   const interval = await screen.findByLabelText('采集间隔（整数分钟）')
   fireEvent.change(interval, { target: { value: '1440' } })
   saved = { ...saved, binding_id: '01970cf0-1234-7000-8000-000000000002', version: 2 }
-  fireEvent.click(screen.getByRole('button', { name: '读取最新设置' }))
-  await screen.findByText('默认寝室已变化，请确认新目标')
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
+  await screen.findByText('默认寝室已变化，请先核对新目标')
   expect(interval).toHaveValue('1440')
-  fireEvent.click(screen.getByRole('button', { name: '采用当前设置，丢弃草稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '放弃我的修改' }))
   await waitFor(() => expect(interval).toHaveValue('60'))
+  expect(screen.getByRole('button', { name: '保存设置' })).toBeDisabled()
+  fireEvent.change(interval, { target: { value: '120' } })
   expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled()
 })
 
 it.each([
-  ['SCHOOL_REAUTH_REQUIRED', '请在“我的账户”中重新学校认证'],
+  ['SCHOOL_REAUTH_REQUIRED', '请在“我的账户”中重新完成学校认证'],
   ['OPERATION_IN_PROGRESS', '寝室或学校认证正在更新'],
 ])('409 %s 保留对应引导，不要求确认版本', async (code, message) => {
   const saved = { ...monitor(), state: 'disabled', config: { ...monitor().config, enabled: false } }
@@ -107,7 +109,7 @@ it.each([
   fireEvent.click(await screen.findByLabelText('启用监控'))
   fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
   await screen.findByText(new RegExp(message))
-  expect(screen.queryByText('请核对最新保存的设置')).not.toBeInTheDocument()
+  expect(screen.queryByText('当前生效设置已更新，请核对以下差异')).not.toBeInTheDocument()
   expect(screen.getByLabelText('启用监控')).toBeChecked()
 })
 
@@ -121,7 +123,7 @@ it('保存期间锁定全部编辑项，响应不会覆盖提交后的新输入�
     }))
   render(<AppProviders><MonitorPage /></AppProviders>)
   const threshold = await screen.findByLabelText('低余额阈值（元）')
-  expect(screen.getByText(/邮件发送未启用：可保存设置并采集余额/)).toBeVisible()
+  expect(screen.getByText(/当前环境未启用邮件发送：仍可正常保存设置并定时采集余额/)).toBeVisible()
   fireEvent.change(threshold, { target: { value: '25.00' } })
   fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
   for (const label of ['低余额阈值（元）', '提醒邮箱', '启用监控', '采集间隔（整数分钟）', '提醒总次数（包含第一次）']) {

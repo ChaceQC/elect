@@ -28,7 +28,7 @@ for (const width of [1440, 375]) {
     await page.getByRole('button', { name: '我的账户' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Shift+Tab')
-    await expect(page.getByRole('button', { name: '退出应用' })).toBeFocused()
+    await expect(page.getByRole('button', { name: '退出登录' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).not.toBeVisible()
     await expect(page.getByRole('button', { name: '我的账户' })).toBeFocused()
@@ -40,7 +40,7 @@ test('服务尚未开放时显示持久提示，不出现模拟业务成功', as
   await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 403,
     json: { error: { code: 'FEATURE_DISABLED' }, meta: { request_id: user.id } } }))
   await page.goto('/overview')
-  await expect(page.getByRole('alert')).toContainText('登录服务尚未开放')
+  await expect(page.getByRole('status')).toContainText('登录服务尚未开放')
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('button', { name: '重新检查' })).toBeVisible()
 })

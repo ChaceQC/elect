@@ -6,7 +6,7 @@ import { useSession } from '../auth/SessionProvider.jsx'
 
 export function RoomsBootstrap() {
   const { user, profile } = useSession()
-  const query = useBindings()
+  const query = useBindings({ pageSize: 100 })
   const cache = useQueryClient()
   const { controller, submit } = useRequestIntent()
   const tried = useRef(/** @type {string|null} */ (null))
