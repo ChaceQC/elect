@@ -294,3 +294,67 @@ def test_settings_hide_values_and_reject_invalid_configuration(monkeypatch):
         ProxySettings.from_env()
     assert caught.value.status == 503 and caught.value.retryable
     assert "password" not in str(caught.value)
+
+
+def test_min_ttl_refreshes_expiring_lease_and_avoids_short_lifetime_loop():
+    async def run():
+        clock, calls = Clock(), []
+        store = FakeStore(clock)
+
+        def provider(request):
+            calls.append(clock())
+            return httpx.Response(200, json={
+                "status": "success",
+                "data": [{"ip": "8.8.8.8", "port": 8080 + len(calls)}],
+            })
+
+        pool = ProxyPool(
+            store, SETTINGS, scheme="http", transport=httpx.MockTransport(provider), clock=clock,
+        )
+        first = await pool.get(Deadline(5), min_ttl=20)
+        assert len(calls) == 1 and first.expires_at == first.acquired_at + 60
+        clock.now = first.acquired_at + 39
+        assert await pool.get(Deadline(5), min_ttl=20) == first
+        assert len(calls) == 1
+        clock.now = first.acquired_at + 40
+        refreshed = await pool.get(Deadline(5), min_ttl=20)
+        assert len(calls) == 2 and refreshed != first
+        assert refreshed.acquired_at == first.acquired_at + 40
+        assert await pool.get(Deadline(5)) == refreshed
+
+        # 供应商返回短寿命租约（总寿命 10 秒）时，门槛按 lifetime*0.5 封顶且刷新后直接返回不死循环。
+        short_clock, short_calls = Clock(), []
+        short_store = FakeStore(short_clock)
+
+        def short_provider(request):
+            short_calls.append(short_clock())
+            # 1_700_000_000 -> 2023-11-15 06:13:20+08:00，加 10 秒。
+            offset = int(short_clock() - 1_700_000_000)
+            sec = 20 + offset + 10
+            minute, sec = divmod(sec, 60)
+            short_clock.now += 2
+            return httpx.Response(200, json={
+                "status": "success",
+                "data": [{
+                    "ip": "1.1.1.1",
+                    "port": 9000 + len(short_calls),
+                    "expire_time": f"2023-11-15 06:{13 + minute:02d}:{sec:02d}",
+                }],
+            })
+
+        short_pool = ProxyPool(
+            short_store, SETTINGS, scheme="http",
+            transport=httpx.MockTransport(short_provider), clock=short_clock,
+        )
+        lease = await short_pool.get(Deadline(5), min_ttl=20)
+        assert len(short_calls) == 1
+        assert lease.expires_at - lease.acquired_at == 10
+        # 刚提取剩余 8 秒 > threshold(5 秒)，继续复用缓存。
+        assert await short_pool.get(Deadline(5), min_ttl=20) == lease
+        assert len(short_calls) == 1
+        # 剩余恰好 5 秒 <= threshold(5 秒)，仅刷新一次并直接返回，不死循环。
+        short_clock.now = lease.expires_at - 5
+        renewed = await short_pool.get(Deadline(5), min_ttl=20)
+        assert len(short_calls) == 2 and renewed != lease
+
+    asyncio.run(run())

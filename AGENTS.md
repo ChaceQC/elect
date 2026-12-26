@@ -1,5 +1,7 @@
 # AGENTS.md
 
+0.23.10 修复易代理 SOCKS5 节点建连 3–6 秒抖动与偶发 ProxyError 导致支付表单 E02/E03 登记 `dispatched` 后撞超时误锁 `unknown`：E02/E03 在 `reserve_form()` 前经 `PaymentTransport.prepare()` -> `RotatingProxyTransport.prepare()` -> `Socks5Transport.prepare()` 校验最小剩余租约寿命（`min_ttl=20s`，E01 `25s`）并完成 TCP+SOCKS5 握手预热（遇 `ProxyError`/`ConnectError`/`ConnectTimeout` 作废坏 IP 并至多换一次新 IP），登记后直接消费全新预热隧道零建连发送 POST，预热均失败则在登记前返回可重试 `failed`；继续保留 `Connection: close` 规避长连接空闲黑洞。代理 `connect` 超时统一放宽至 10 秒（直连保持 3 秒），支付单步读写放宽至 30 秒，`PaymentFlow` 总预算放宽至 80 秒（在 90 秒会话租约与 100 秒内部调用预算内，获槽后计算剩余超时）。`PaymentTransport`/`PaymentFlow` 补充仅含白名单字段（`service/domain/route/request_id/error_code/exception_type/status/duration_ms`）的脱敏失败日志；E02/E03 表单地址按上一页 `referer` 拼接、E04 附带 `Referer` 且二维码地址匹配不区分大小写；`deploy/compose.core-build.yaml` 补齐 `school-adapter` 构建声明。原 POST 登记后不重放、单一提取链接与无新增依赖/迁移/API 字段/配置项不变，现有生产部署需重建 `school-adapter` 及受影响镜像生效。见 docs/decisions/学校代理与小时批次采集.md。
+
 0.23.9 易代理 HTTP/HTTPS 节点对带 Content-Type 的明文 HTTP 请求返回 407，导致支付表单 E02/E03 无法通过 type=1 提交；Adapter 对 HTTP 目标改提 SOCKS5（type=3）并内置无新增依赖的 RFC 1928 异步传输，独立存放在 school_adapter:proxy:socks5:*，HTTPS 仍用 type=2。代理建连超时放宽至 6 秒（不超原 deadline）；PaymentTransport 区分超时（SCHOOL_TIMEOUT）与连接故障（SCHOOL_UNAVAILABLE）；E02/E03 在登记 dispatched 前先预检代理租约，代理提取失败不再把订单锁成 unknown。原 POST 不重放、一次换 IP 重试及单一提取链接不变，无新依赖、迁移或 API 字段，现有部署未升级。见 docs/decisions/学校代理与小时批次采集.md。
 
 0.23.8 后端 Docker 构建默认使用清华 PyPI 镜像。用 `--build-arg UV_DEFAULT_INDEX=https://pypi.org/simple` 切回官方源。仅在构建阶段替换锁文件副本中的索引和下载地址，保留版本、哈希与两次 `uv sync --locked` 校验。宿主机锁文件保留官方源。见 docs/Docker部署配置说明.md。

@@ -81,18 +81,18 @@ class ProxyPool:
         self.lock_key = f"{prefix}:fetch_lock"
         self.failure_key = f"{prefix}:fetch_failure"
 
-    async def get(self, deadline):
+    async def get(self, deadline, *, min_ttl=0):
         try:
             async with asyncio.timeout(deadline.remaining()):
-                return await self._get(deadline)
+                return await self._get(deadline, min_ttl=min_ttl)
         except TimeoutError:
             raise ApiError(
                 503, ErrorCode.DEPENDENCY_UNAVAILABLE, "学校代理暂时不可用", True
             ) from None
 
-    async def _get(self, deadline):
+    async def _get(self, deadline, *, min_ttl=0):
         while True:
-            lease = await self._cached()
+            lease = await self._cached(min_ttl=min_ttl)
             if lease:
                 return lease
 
@@ -102,7 +102,7 @@ class ProxyPool:
                 continue
             try:
                 # 取得锁后重新读取，避免在等待锁期间重复提取。
-                lease = await self._cached()
+                lease = await self._cached(min_ttl=min_ttl)
                 if lease:
                     return lease
                 timeout = min(5, deadline.remaining())
@@ -129,14 +129,18 @@ class ProxyPool:
             finally:
                 await self.store.call("eval", RELEASE, 1, self.lock_key, token)
 
-    async def _cached(self):
+    async def _cached(self, *, min_ttl=0):
         value = await self.store.call("get", self.lease_key)
         if value:
             try:
                 lease = ProxyLease(**json.loads(value))
                 if httpx.URL(lease.url).scheme != self.proxy_scheme:
                     raise ValueError()
-                if lease.expires_at > self.clock():
+                threshold = 0
+                if min_ttl > 0:
+                    lifetime = lease.expires_at - lease.acquired_at
+                    threshold = min(min_ttl, lifetime * 0.5) if lifetime > 0 else 0
+                if lease.expires_at > self.clock() + threshold:
                     return lease
             except (TypeError, ValueError):
                 raise ApiError(

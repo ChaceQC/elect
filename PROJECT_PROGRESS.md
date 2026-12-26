@@ -1,3 +1,36 @@
+## 2026-12-26 · 0.23.10 易代理支付提交前 SOCKS5 隧道预热、超时放宽与脱敏失败日志
+
+### 已完成
+
+- 基于线上 0.23.9 实测日志与本地 1 元易代理实测定位取码超时锁单根因：线上 `/payments/flow` 在 6640ms 失败（E01 成功后，E02 在已登记 `dispatched` 后撞上 6 秒 `ConnectTimeout` 被锁成 `unknown`）；本地用易代理实测 1 元全流程 `D01(type=2) -> E01~E04(type=3)` 1.66 秒成功取得 PNG 二维码，同时抽样观测到易代理 SOCKS5 节点长连接空闲易黑洞（因此继续保留 `Connection: close`），且新建连接存在 3–6 秒抖动与偶发 `ProxyError`。
+- 支付表单提交前预检升级为真实隧道预热：E02/E03 在 `reserve_form()` 登记 `dispatched` 之前，通过 `PaymentTransport.prepare()` -> `RotatingProxyTransport.prepare()` -> `Socks5Transport.prepare()` 预先校验租约最小剩余寿命（E02/E03 `min_ttl=20s`，E01 `min_ttl=25s`）并实际完成 TCP+SOCKS5 握手预热；若预热期间遇 `ProxyError`/`ConnectError`/`ConnectTimeout`，作废坏 IP 并换新 IP 最多重试一次。`reserve_form()` 登记后 E02/E03 直接消费该全新预热隧道零建连发送 POST；若预热均失败则在登记前返回可重试 `failed`，不再误锁 `unknown`。已登记发送后仍严格不自动重放 POST。
+- 放宽代理与支付链路超时预算并延后计时起点：代理模式 `connect` 超时统一放宽至 10 秒（直连保持 3 秒），支付单步读写超时放宽至 30 秒，`PaymentFlow` 总预算放宽至 80 秒（仍在 90 秒会话租约与 100 秒内部调用预算内）；剩余超时改在获取全局槽之后计算。
+- 补充支付失败脱敏日志：`PaymentTransport` 与 `PaymentFlow` 仅记录白名单字段（`service`、`domain`、`route`、`request_id`、`error_code`、`exception_type`、`status`、`duration_ms`），不记录 URL、`prePayId`、Cookie、代理地址或异常原文。
+- 修复表单请求与核心构建细节：E02/E03 表单地址按上一页 `referer` 拼接，E04 附带 `Referer`，二维码地址匹配不区分大小写；`deploy/compose.core-build.yaml` 补齐 `school-adapter` 构建声明。
+- 前后端版本与锁文件同步至 `0.23.10`，同步 AGENTS、README、决策、部署及计划/架构文档。维持单一提取链接，无新增依赖、配置项、密钥、API 字段或数据库迁移。
+
+### 进行中
+
+- 无代码待改项；已准备推送 `dev` 触发 GitHub Actions CI 复验。
+
+### 阻塞与风险
+
+- 源码与文档同步无阻塞。现有生产部署尚未升级，需重建 `school-adapter`（及受影响镜像）后生效；旧的 `qr_status=unknown` 订单仍保留未知状态不会自动重放。易代理长连接空闲易黑洞特征继续以 `Connection: close` 规避，不跨请求保留空闲 SOCKS5 隧道。
+
+### 下一步
+
+- 推送 `dev` 确认 GitHub Actions CI 通过；用户随后在部署机拉取最新提交重建 `school-adapter` 及受影响镜像，验证生产取码链路并核对脱敏失败日志。
+
+### 主要文件或模块
+
+- `backend/services/school_adapter/infrastructure/`（`socks5.py`、`proxy.py`、`proxy_transport.py`、`payment_transport.py`、`payment_protocol.py`、`transport.py`）与 `application/payment_flow.py`；`deploy/compose.core-build.yaml`；对应单元测试、前后端版本/锁文件与代理/部署/架构文档。
+
+### 验证
+
+- 本地已用易代理实测 1 元全流程 `D01(type=2) -> E01~E04(type=3)`，1.66 秒成功取得 PNG 二维码，并抽样复核到 SOCKS5 节点长连接空闲易黑洞、新建连接 3–6 秒抖动与偶发 `ProxyError`（未记录任何账号、密钥、代理地址或支付链接）。
+- 改造后本地经真实易代理 `type=3` 对 `cwcwx.hbue.edu.cn` 完成 3 组只读预热验证：`prepare()` 预热后模拟 50ms `reserve_form` 间隔再发起请求，`extra_dials_on_req=0`，3/3 返回 200（62–125ms）。
+- 全量 `ruff check services tests` 通过（0 错误）；Windows 可运行学校代理/支付定向单元测试 114/114 通过；前后端五处版本号一致为 `0.23.10` 且 `uv lock --check --offline` 通过；完整 Linux 后端单测与前端构建交由推送 `dev` 后的 GitHub Actions CI 复验。
+
 ## 2026-12-26 · 0.23.9 易代理 HTTP 支付改走 SOCKS5 并修复建连超时与提交前误锁
 
 ### 已完成

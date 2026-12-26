@@ -1,5 +1,7 @@
 # 后端工程
 
+0.23.10 在 0.23.9 SOCKS5 支付通道基础上加固提交前预热与超时预算：E02/E03 在 `reserve_form()` 登记 `dispatched` 之前通过 `PaymentTransport.prepare()` -> `RotatingProxyTransport.prepare()` -> `Socks5Transport.prepare()` 校验最小剩余租约寿命（`min_ttl=20s`，E01 为 `25s`）并实际完成 TCP+SOCKS5 握手预热（遇 `ProxyError`/`ConnectError`/`ConnectTimeout` 作废坏 IP 并至多换一次新 IP），登记后直接复用全新预热隧道零建连发送 POST，预热均失败则在登记前返回可重试 `failed` 而不再误锁 `unknown`；继续保留 `Connection: close` 规避长连接空闲黑洞。代理模式 `connect` 超时统一放宽至 10 秒（直连保持 3 秒），支付单步读写 30 秒，`PaymentFlow` 总预算 80 秒（在 90 秒会话租约与 100 秒内部调用预算内，剩余超时在获全局槽后计算）。`PaymentTransport`/`PaymentFlow` 补充仅含白名单字段（`service`/`domain`/`route`/`request_id`/`error_code`/`exception_type`/`status`/`duration_ms`）的脱敏失败日志；E02/E03 按上一页 `referer` 拼接表单地址、E04 附带 `Referer` 且二维码地址匹配不区分大小写；`deploy/compose.core-build.yaml` 补齐 `school-adapter` 构建声明。POST 登记后不重放、单一提取链接及无新增依赖/迁移/API 字段/配置项不变，现有部署需重建 `school-adapter` 及受影响镜像生效，见[学校代理与小时批次采集](../docs/decisions/学校代理与小时批次采集.md)。
+
 0.23.6 起学校与支付直连使用系统 DNS。HTTPX 按原域名连接，应用不再单独解析、筛选或固定目标 IP。显式代理仍负责解析学校域名。详见[学校连接规则](../docs/decisions/T2认证与读取.md)。
 
 0.23.4放宽余额、历史、采集、快照及筛选受理预算，并将学校出口提高到全局10槽/后台8槽、Room查询4槽、监控直连和代理各4槽。浏览器余额仅成功根读取后冷却5秒，分钟预算及共享冷却按实际剩余时间提示；付款余额与二维码额度、Payment回查2槽和定时范围保持。0.23.5调整为同学校账号最多两路读取、B02至多一路，认证、恢复和学校写入独占；Room的B02类与history类各最多一个有效租约，可并行。激活发布及重放不覆盖较新token。无API字段、迁移、新配置或依赖变化，现有部署未升级；升级先停旧Adapter和Room后台，避免新旧混跑，规则见[查询额度与并发](../docs/decisions/查询额度间隔与并发改进方案.md)。

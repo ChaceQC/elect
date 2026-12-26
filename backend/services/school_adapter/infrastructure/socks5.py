@@ -81,8 +81,18 @@ class Socks5Backend(httpcore.AsyncNetworkBackend):
     def __init__(self, proxy_host, proxy_port, *, backend=None):
         self.proxy_host, self.proxy_port = proxy_host, proxy_port
         self.backend = backend or httpcore.AnyIOBackend()
+        self._prewarmed = None
 
-    async def connect_tcp(
+    async def _close_prewarmed(self):
+        entry = self._prewarmed
+        self._prewarmed = None
+        if entry is not None:
+            try:
+                await entry[2].aclose()
+            except Exception:
+                pass
+
+    async def _dial(
         self, host, port, timeout=None, local_address=None, socket_options=None
     ):
         end = None if timeout is None else time.monotonic() + timeout
@@ -112,8 +122,48 @@ class Socks5Backend(httpcore.AsyncNetworkBackend):
             raise
         return stream
 
+    async def prewarm(self, host, port, timeout):
+        await self._close_prewarmed()
+        stream = await self._dial(host, port, timeout=timeout)
+        previous = self._prewarmed
+        self._prewarmed = (host, port, stream, time.monotonic() + 5.0)
+        if previous is not None:
+            try:
+                await previous[2].aclose()
+            except Exception:
+                pass
+
+    async def connect_tcp(
+        self, host, port, timeout=None, local_address=None, socket_options=None
+    ):
+        entry = self._prewarmed
+        if entry is not None:
+            self._prewarmed = None
+            cached_host, cached_port, stream, expires_at = entry
+            if (
+                cached_host == host
+                and cached_port == port
+                and local_address is None
+                and time.monotonic() < expires_at
+            ):
+                return stream
+            try:
+                await stream.aclose()
+            except Exception:
+                pass
+        return await self._dial(
+            host,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
     async def sleep(self, seconds):
         await self.backend.sleep(seconds)
+
+    async def aclose(self):
+        await self._close_prewarmed()
 
 
 class _ResponseStream(httpx.AsyncByteStream):
@@ -135,14 +185,19 @@ class Socks5Transport(httpx.AsyncBaseTransport):
         parsed = httpx.URL(proxy)
         if parsed.scheme != "socks5" or not parsed.host or not parsed.port or parsed.username:
             raise ValueError("SOCKS5 代理地址格式不受支持")
+        self._backend = Socks5Backend(parsed.host, parsed.port, backend=backend)
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=httpx.create_ssl_context(verify=True, trust_env=False),
             max_connections=limits.max_connections if limits else 5,
             max_keepalive_connections=limits.max_keepalive_connections if limits else 2,
             keepalive_expiry=limits.keepalive_expiry if limits else 5.0,
             retries=0,
-            network_backend=Socks5Backend(parsed.host, parsed.port, backend=backend),
+            network_backend=self._backend,
         )
+
+    async def prepare(self, host, port, timeout):
+        with _map_errors():
+            await self._backend.prewarm(host, port, timeout)
 
     async def handle_async_request(self, request):
         core_request = httpcore.Request(
@@ -168,4 +223,7 @@ class Socks5Transport(httpx.AsyncBaseTransport):
 
     async def aclose(self):
         with _map_errors():
-            await self._pool.aclose()
+            try:
+                await self._backend.aclose()
+            finally:
+                await self._pool.aclose()

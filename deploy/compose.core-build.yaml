@@ -4,3 +4,5 @@ services:
     build: {context: ../backend, dockerfile: Dockerfile}
   mail-worker:
     build: {context: ../backend, dockerfile: Dockerfile}
+  school-adapter:
+    build: {context: ../backend, dockerfile: Dockerfile}

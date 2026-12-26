@@ -105,7 +105,7 @@ def form_fields(hidden, step):
 
 
 def qr_url(text, base):
-    match = re.search(r"MakeQRCode\.aspx\?data=([^\s\"'<>|]+)", html.unescape(text))
+    match = re.search(r"MakeQRCode\.aspx\?data=([^\s\"'<>|]+)", html.unescape(text), re.I)
     if not match:
         raise ApiError(502, ErrorCode.SCHOOL_INVALID_RESPONSE, "学校支付页面没有二维码地址")
     value = urljoin(base, "MakeQRCode.aspx?data=" + match[1])

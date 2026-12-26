@@ -1,6 +1,9 @@
 """SOCKS5 代理传输、支付错误区分、代理连接超时及提交前代理预检测试。"""
 
 import asyncio
+import io
+import json
+import logging
 import struct
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -9,12 +12,15 @@ from unittest.mock import AsyncMock, patch
 import httpcore
 import httpx
 import pytest
+from PIL import Image
 from test_school_proxy import SETTINGS, Clock, FakeStore
 
 from services.common.errors import ErrorCode
 from services.common.http import ApiError
 from services.common.ids import new_id
+from services.common.logging import SafeFormatter, logger
 from services.school_adapter.application.payment_flow import PaymentFlow
+from services.school_adapter.infrastructure.payment_protocol import qr_url
 from services.school_adapter.infrastructure.payment_transport import PaymentTransport
 from services.school_adapter.infrastructure.proxy import ProxyLease, ProxyPool
 from services.school_adapter.infrastructure.proxy_transport import RotatingProxyTransport
@@ -57,12 +63,12 @@ class ScriptedStream(httpcore.AsyncNetworkStream):
 
 class ScriptedBackend(httpcore.AsyncNetworkBackend):
     def __init__(self, stream):
-        self.stream = stream
+        self.streams = list(stream) if isinstance(stream, list) else [stream]
         self.targets = []
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         self.targets.append((host, port, timeout))
-        return self.stream
+        return self.streams.pop(0) if len(self.streams) > 1 else self.streams[0]
 
 
 @pytest.mark.parametrize("bound", [
@@ -253,11 +259,14 @@ def test_proxied_transport_uses_wider_connect_timeout_within_deadline(kind, url)
         proxied = kind(Limiter(), transport=wire)
         direct = kind(Limiter(), transport=httpx.MockTransport(handler))
         async with proxied.client() as client:
-            await proxied.request(client, "GET", url, Deadline(10))
+            await proxied.request(client, "GET", url, Deadline(15))
         async with direct.client() as client:
-            await direct.request(client, "GET", url, Deadline(10))
-        assert seen[0] == pytest.approx(6, abs=0.2)
+            await direct.request(client, "GET", url, Deadline(15))
+        async with proxied.client() as client:
+            await proxied.request(client, "GET", url, Deadline(4))
+        assert seen[0] == pytest.approx(10, abs=0.2)
         assert seen[1] == pytest.approx(3, abs=0.2)
+        assert seen[2] == pytest.approx(4, abs=0.2)
 
     asyncio.run(run())
 
@@ -323,5 +332,324 @@ def test_payment_flow_checks_proxy_before_reserving_form():
         assert result == {"qr_status": "failed", "error_code": ErrorCode.DEPENDENCY_UNAVAILABLE}
         reserve_form.assert_not_awaited()
         failed.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+def _ok_handshake():
+    return b"\x05\x00\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50"
+
+
+def test_socks5_backend_prewarm_reuses_expires_mismatches_and_closes():
+    async def run():
+        s1 = ScriptedStream(_ok_handshake())
+        s2 = ScriptedStream(_ok_handshake())
+        s3 = ScriptedStream(_ok_handshake())
+        s4 = ScriptedStream(_ok_handshake())
+        s5 = ScriptedStream(_ok_handshake())
+        s6 = ScriptedStream(_ok_handshake())
+        raw = ScriptedBackend([s1, s2, s3, s4, s5, s6])
+        backend = Socks5Backend("8.8.8.8", 1080, backend=raw)
+
+        # 命中预热流：零次新拨号，复用同一条 stream；消费后再次连接需重新拨号。
+        await backend.prewarm("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert len(raw.targets) == 1
+        got = await backend.connect_tcp("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert got is s1 and len(raw.targets) == 1 and not s1.closed
+        got2 = await backend.connect_tcp("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert got2 is s2 and len(raw.targets) == 2
+
+        # 目标端口不匹配：关闭旧预热流并重新拨号。
+        await backend.prewarm("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert len(raw.targets) == 3
+        got3 = await backend.connect_tcp("cwcwx.hbue.edu.cn", 443, timeout=5)
+        assert s3.closed and got3 is s4 and len(raw.targets) == 4
+
+        # 预热流过期：关闭旧预热流并重新拨号。
+        await backend.prewarm("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert len(raw.targets) == 5
+        host, port, stream, _ = backend._prewarmed
+        backend._prewarmed = (host, port, stream, 0.0)
+        got4 = await backend.connect_tcp("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert s5.closed and got4 is s6 and len(raw.targets) == 6
+
+        # aclose() 清理未消费的预热流（通过 Socks5Transport 联动关闭）。
+        unconsumed = ScriptedStream(_ok_handshake())
+        transport = Socks5Transport("socks5://8.8.8.8:1080", backend=ScriptedBackend(unconsumed))
+        await transport.prepare("cwcwx.hbue.edu.cn", 80, timeout=5)
+        assert not unconsumed.closed
+        await transport.aclose()
+        assert unconsumed.closed and transport._backend._prewarmed is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("incoming", "options"), [
+    (b"", {"stall": True}),
+    (b"\x05\x02", {}),
+])
+def test_rotating_proxy_prepare_rotates_on_failure_and_post_reuses_prewarmed_stream(
+    incoming, options,
+):
+    async def run():
+        leases = [
+            ProxyLease("socks5://8.8.8.8:1080", 1, 100),
+            ProxyLease("socks5://1.1.1.1:1080", 2, 100),
+        ]
+
+        class Pool:
+            def __init__(self):
+                self.index, self.invalidated = 0, []
+
+            async def get(self, deadline):
+                return leases[self.index]
+
+            async def invalidate(self, lease):
+                self.invalidated.append(lease)
+                self.index = 1
+
+        bad_stream = ScriptedStream(incoming, **options)
+        good_stream = ScriptedStream(
+            _ok_handshake()
+            + b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        )
+        backends = [ScriptedBackend(bad_stream), ScriptedBackend(good_stream)]
+        created = []
+
+        def factory(**kwargs):
+            backend = backends[len(created)]
+            created.append(backend)
+            return Socks5Transport(kwargs["proxy"], limits=kwargs.get("limits"), backend=backend)
+
+        pool = Pool()
+        wire = RotatingProxyTransport({"http": pool}, factory=factory)
+        transport = PaymentTransport(Limiter(), transport=wire)
+        url = "http://cwcwx.hbue.edu.cn/zhifu/PayMain.aspx?prePayId=synthetic"
+        deadline = Deadline(10)
+        async with transport.client() as client:
+            await transport.prepare(url, deadline, client=client, step="E02_prepare")
+            assert bad_stream.closed
+            assert pool.invalidated == [leases[0]]
+            assert len(backends[1].targets) == 1
+            response = await transport.request(
+                client, "POST", url, deadline, step="E02", data={"__VIEWSTATE": "v"},
+            )
+        assert response.status_code == 200 and response.text == "ok"
+        assert len(backends[1].targets) == 1
+        assert b"POST /zhifu/PayMain.aspx?prePayId=synthetic HTTP/1.1" in bytes(good_stream.written)
+        assert b"connection: close" in bytes(good_stream.written).lower()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("incoming", "options", "expected_code", "expected_exc"), [
+    (b"", {"stall": True}, ErrorCode.SCHOOL_TIMEOUT, "ConnectTimeout"),
+    (b"\x05\x02", {}, ErrorCode.SCHOOL_UNAVAILABLE, "ProxyError"),
+])
+def test_payment_flow_prepare_double_failure_returns_failed_and_logs_safely(
+    monkeypatch, incoming, options, expected_code, expected_exc,
+):
+    async def run():
+        owner, order, req_id = new_id(), new_id(), new_id()
+        command = SimpleNamespace(
+            owner_user_id=owner, order_id=order, request_id=req_id, step="E01",
+        )
+        row = {"state": "active", "flow_step": "E02"}
+        reserve_form = AsyncMock()
+        failed = AsyncMock(return_value="failed")
+        leases = [
+            ProxyLease("socks5://8.8.8.8:1080", 1, 100),
+            ProxyLease("socks5://1.1.1.1:1080", 2, 100),
+        ]
+
+        class Pool:
+            def __init__(self):
+                self.index, self.invalidated = 0, []
+
+            async def get(self, deadline):
+                return leases[min(self.index, len(leases) - 1)]
+
+            async def invalidate(self, lease):
+                self.invalidated.append(lease)
+                self.index += 1
+
+        sentinel_exc = "SENSITIVE_EXC_DETAIL_999"
+
+        class SensitiveStream(ScriptedStream):
+            async def read(self, max_bytes, timeout=None):
+                if self.stall:
+                    raise httpcore.ReadTimeout(sentinel_exc)
+                return await super().read(max_bytes, timeout=timeout)
+
+        streams = [SensitiveStream(incoming, **options), SensitiveStream(incoming, **options)]
+        pool = Pool()
+        wire = RotatingProxyTransport(
+            {"http": pool},
+            factory=lambda **kw: Socks5Transport(
+                kw["proxy"], limits=kw.get("limits"), backend=ScriptedBackend(streams.pop(0)),
+            ),
+        )
+        state = SimpleNamespace(
+            database=None,
+            school_store=Limiter(),
+            school_credentials=SimpleNamespace(crypto=None),
+            payment_transport=PaymentTransport(Limiter(), transport=wire),
+            side_effect_policy=SimpleNamespace(payment_form_writes=True),
+        )
+        flow = PaymentFlow(state)
+        flow.ledger = SimpleNamespace(
+            get=AsyncMock(return_value={"state": "confirmed"}),
+            proof=AsyncMock(),
+            payload=lambda order_row: {
+                "pay_url": (
+                    "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx"
+                    "?prePayId=SENSITIVE_PREPAY_123"
+                ),
+                "prepay_id": "SENSITIVE_PREPAY_123",
+            },
+        )
+        flow.sessions = SimpleNamespace(
+            claim=AsyncMock(return_value="lease-1"),
+            get=AsyncMock(return_value=row),
+            cookies=lambda r: [{
+                "name": "ASP.NET_SessionId",
+                "value": "SENSITIVE_COOKIE_456",
+                "domain": "cwcwx.hbue.edu.cn",
+                "path": "/",
+            }],
+            payload=lambda r: {
+                "hidden": {"__VIEWSTATE": "v"},
+                "referer": (
+                    "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx"
+                    "?prePayId=SENSITIVE_PREPAY_123"
+                ),
+            },
+            reserve_form=reserve_form,
+            failed=failed,
+            release=AsyncMock(),
+        )
+
+        buf = io.StringIO()
+        handler = logging.StreamHandler(buf)
+        handler.setFormatter(SafeFormatter())
+        monkeypatch.setattr(logger, "handlers", [handler])
+        monkeypatch.setattr(logger, "level", logging.INFO)
+        logger.setLevel(logging.INFO)
+
+        result = await flow.run(command, principal=object())
+        assert result == {"qr_status": "failed", "error_code": expected_code}
+        reserve_form.assert_not_awaited()
+        failed.assert_awaited_once()
+        assert pool.invalidated == leases
+
+        raw_log = buf.getvalue()
+        for sensitive in (
+            "SENSITIVE_PREPAY_123",
+            "SENSITIVE_COOKIE_456",
+            sentinel_exc,
+            "8.8.8.8",
+            "1.1.1.1",
+            "cwcwx.hbue.edu.cn",
+            "PayMain.aspx",
+        ):
+            assert sensitive not in raw_log
+        records = [json.loads(line) for line in raw_log.splitlines()]
+        transport_logs = [item for item in records if item["event"] == "payment_transport_failed"]
+        flow_logs = [item for item in records if item["event"] == "payment_flow_failed"]
+        assert len(transport_logs) == 1 and len(flow_logs) == 1
+        assert transport_logs[0]["service"] == "school_adapter"
+        assert transport_logs[0]["domain"] == "school_adapter"
+        assert transport_logs[0]["route"] == "E02_prepare"
+        assert transport_logs[0]["request_id"] == str(req_id)
+        assert transport_logs[0]["error_code"] == str(expected_code)
+        assert transport_logs[0]["exception_type"] == expected_exc
+        assert transport_logs[0]["duration_ms"] >= 0
+        assert flow_logs[0]["route"] == "E02_prepare"
+        assert flow_logs[0]["request_id"] == str(req_id)
+        assert flow_logs[0]["error_code"] == str(expected_code)
+        assert flow_logs[0]["status"] == "failed"
+        assert flow_logs[0]["duration_ms"] >= 0
+
+    asyncio.run(run())
+
+
+def test_payment_flow_e04_sends_referer_and_qr_url_matches_case_insensitively():
+    base = "http://cwcwx.hbue.edu.cn/zhifu/PayMain.aspx?prePayId=synthetic"
+    assert qr_url('<img src="makeqrcode.aspx?data=wx%3A%2F%2Fa">', base).endswith(
+        "MakeQRCode.aspx?data=wx%3A%2F%2Fa"
+    )
+    assert qr_url('<img src="MAKEQRCODE.ASPX?data=wx%3A%2F%2Fb">', base).endswith(
+        "MakeQRCode.aspx?data=wx%3A%2F%2Fb"
+    )
+
+    async def run():
+        owner, order, req_id = new_id(), new_id(), new_id()
+        command = SimpleNamespace(
+            owner_user_id=owner, order_id=order, request_id=req_id, step="E01",
+        )
+        png_buf = io.BytesIO()
+        Image.new("RGB", (64, 64)).save(png_buf, format="PNG")
+        png_bytes = png_buf.getvalue()
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            path = request.url.path.lower()
+            if path == "/zhifu/payaccept.aspx":
+                return httpx.Response(
+                    200, text='<input type="hidden" name="__VIEWSTATE" value="s1">',
+                )
+            if path == "/zhifu/paymain.aspx" and len(requests) == 2:
+                return httpx.Response(
+                    200, text='<input type="hidden" name="__VIEWSTATE" value="s2">',
+                )
+            if path == "/zhifu/paymain.aspx":
+                return httpx.Response(
+                    200, text='<img src="makeqrcode.aspx?data=wx%3A%2F%2Fpay">',
+                )
+            return httpx.Response(200, content=png_bytes, headers={"Content-Type": "image/png"})
+
+        current = {"state": "active", "flow_step": "E01", "fields": {}}
+        saved = []
+
+        async def save(cmd, lease, step, fields, cookies, *, image=None):
+            saved.append((step, dict(fields), image is not None))
+            current["fields"] = dict(fields)
+            current["flow_step"] = {"E01": "E02", "E02": "E03", "E03": "E04", "E04": "ready"}[step]
+
+        state = SimpleNamespace(
+            database=None,
+            school_store=Limiter(),
+            school_credentials=SimpleNamespace(crypto=None),
+            payment_transport=PaymentTransport(Limiter(), transport=httpx.MockTransport(handler)),
+            side_effect_policy=SimpleNamespace(payment_form_writes=True),
+        )
+        flow = PaymentFlow(state)
+        flow.ledger = SimpleNamespace(
+            get=AsyncMock(return_value={"state": "confirmed"}),
+            proof=AsyncMock(),
+            payload=lambda order_row: {
+                "pay_url": "http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx?prePayId=synthetic",
+                "prepay_id": "synthetic",
+            },
+        )
+        flow.sessions = SimpleNamespace(
+            claim=AsyncMock(return_value="lease-1"),
+            get=AsyncMock(side_effect=lambda *_: dict(current)),
+            cookies=lambda r: [],
+            payload=lambda r: dict(current["fields"]),
+            reserve_form=AsyncMock(return_value=True),
+            save=AsyncMock(side_effect=save),
+            failed=AsyncMock(return_value="failed"),
+            release=AsyncMock(),
+        )
+        result = await flow.run(command, principal=object())
+        assert result == {"qr_status": "ready", "error_code": None}
+        assert requests[0].extensions["school_proxy_min_ttl"] == 25
+        e03_saved = next(fields for step, fields, _ in saved if step == "E03")
+        assert e03_saved["referer"] == base
+        assert e03_saved["qr_url"].endswith("MakeQRCode.aspx?data=wx%3A%2F%2Fpay")
+        assert requests[3].url.path == "/zhifu/MakeQRCode.aspx"
+        assert requests[3].headers["referer"] == base
 
     asyncio.run(run())

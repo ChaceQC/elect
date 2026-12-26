@@ -1,6 +1,6 @@
 # Docker 全栈部署与域名证书配置
 
-学校代理默认关闭。启用 `ELECT_SCHOOL_PROXY_ENABLED` 后，只有 Adapter 读取 `ELECT_SCHOOL_PROXY_API_URL` 和 `ELECT_SCHOOL_PROXY_SECRET`。0.23.9 起沿用一条提取链接，按学校目标 URL 自动为 HTTP 目标设置 SOCKS5 `type=3`、为 HTTPS 目标设置 `type=2`，由环境注入 `secret`，其余查询参数保留。两类代理分别缓存（`socks5` 与 `https` 命名空间）并独立退避，按需消耗提取额度。已有配置无需添加第二条链接或新增依赖，更新 Adapter 镜像即可。恢复隔离仍关闭代理并清空提取参数。监控小时合批和执行槽规则不变。详见[学校代理与小时批次采集](decisions/学校代理与小时批次采集.md)。
+学校代理默认关闭。启用 `ELECT_SCHOOL_PROXY_ENABLED` 后，只有 Adapter 读取 `ELECT_SCHOOL_PROXY_API_URL` 和 `ELECT_SCHOOL_PROXY_SECRET`。0.23.9/0.23.10 沿用一条提取链接，按学校目标 URL 自动为 HTTP 目标设置 SOCKS5 `type=3`、为 HTTPS 目标设置 `type=2`，由环境注入 `secret`，其余查询参数保留；两类代理分别缓存（`socks5` 与 `https` 命名空间）并独立退避，按需消耗提取额度。0.23.10 在支付表单 E02/E03 登记 `dispatched` 前增加租约最小剩余寿命检查与 TCP+SOCKS5 握手预热（遇建连故障至多换一次新 IP），将代理建连超时放宽至 10 秒、支付单步读写放宽至 30 秒、`PaymentFlow` 总预算放宽至 80 秒，并补充仅含白名单字段的脱敏失败日志。已有配置无需添加第二条链接、新增依赖、配置项或迁移，现有生产部署需重建 `school-adapter`（及受影响镜像）后生效。恢复隔离仍关闭代理并清空提取参数。监控小时合批和执行槽规则不变。详见[学校代理与小时批次采集](decisions/学校代理与小时批次采集.md)。
 
 0.22.9升级须先停止全部旧Payment后台领取角色，执行`payment_0007`，再配套更新Gateway、Payment和前端；其他领域迁移头、Secret、开关和容器数不变。旧订单按原创建时间适用15分钟期限，旧镜像不识别期限，直接回退可能恢复无限回查，详见[订单自动回查时限](decisions/订单自动回查时限.md)。本轮未升级现有部署。
 
@@ -45,6 +45,8 @@ docker build --build-arg UV_DEFAULT_INDEX=https://pypi.org/simple -t elect-backe
 ```
 
 构建发布镜像时，仍须通过 `--build-arg` 传入 `ELECT_BUILD_VERSION` 和 `ELECT_BUILD_REVISION`，分别指定版本和源提交。
+
+0.23.10 起，`deploy/compose.core-build.yaml` 补齐了 `school-adapter` 的构建声明，与 `core`、`mail-worker` 一致指向 `../backend` 与 `Dockerfile`，确保 `ELECT_DEPLOYMENT_MODE=core` 且 `ELECT_IMAGE_MODE=local` 本地源码构建时一并构建 `school-adapter` 镜像。现有生产部署升级至 0.23.10 需重建 `school-adapter`（及受影响镜像）后生效。
 
 ## 轻量组合与统一入口
 
