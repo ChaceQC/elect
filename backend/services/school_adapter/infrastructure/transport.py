@@ -114,8 +114,14 @@ class SchoolTransport:
         self, client, method, url, deadline, authenticated, read_timeout, kwargs, pool
     ):
         origin = check_destination(url).hostname
+        proxied = bool(self.proxy_pool or isinstance(self.transport, RotatingProxyTransport))
         for hop in range(7):
-            timeout = httpx.Timeout(min(read_timeout, deadline.remaining()), connect=3, pool=2)
+            remaining = deadline.remaining()
+            timeout = httpx.Timeout(
+                min(read_timeout, remaining),
+                connect=min(6 if proxied else 3, remaining),
+                pool=min(2, remaining),
+            )
             async with self.limiter.global_slot(deadline, pool=pool):
                 async with client.stream(method, url, timeout=timeout, **kwargs) as response:
                     chunks, size = [], 0

@@ -1,6 +1,6 @@
 # Docker 全栈部署与域名证书配置
 
-学校代理默认关闭。启用 `ELECT_SCHOOL_PROXY_ENABLED` 后，只有 Adapter 读取 `ELECT_SCHOOL_PROXY_API_URL` 和 `ELECT_SCHOOL_PROXY_SECRET`。0.23.7 起沿用一条提取链接，按学校目标 URL 自动设置 HTTP `type=1` 或 HTTPS `type=2`，由环境注入 `secret`，其余查询参数保留。两类代理分别缓存并独立退避，按需消耗提取额度。已有配置无需添加第二条链接，更新 Adapter 镜像即可。恢复隔离仍关闭代理并清空提取参数。监控小时合批和执行槽规则不变。详见[学校代理与小时批次采集](decisions/学校代理与小时批次采集.md)。
+学校代理默认关闭。启用 `ELECT_SCHOOL_PROXY_ENABLED` 后，只有 Adapter 读取 `ELECT_SCHOOL_PROXY_API_URL` 和 `ELECT_SCHOOL_PROXY_SECRET`。0.23.9 起沿用一条提取链接，按学校目标 URL 自动为 HTTP 目标设置 SOCKS5 `type=3`、为 HTTPS 目标设置 `type=2`，由环境注入 `secret`，其余查询参数保留。两类代理分别缓存（`socks5` 与 `https` 命名空间）并独立退避，按需消耗提取额度。已有配置无需添加第二条链接或新增依赖，更新 Adapter 镜像即可。恢复隔离仍关闭代理并清空提取参数。监控小时合批和执行槽规则不变。详见[学校代理与小时批次采集](decisions/学校代理与小时批次采集.md)。
 
 0.22.9升级须先停止全部旧Payment后台领取角色，执行`payment_0007`，再配套更新Gateway、Payment和前端；其他领域迁移头、Secret、开关和容器数不变。旧订单按原创建时间适用15分钟期限，旧镜像不识别期限，直接回退可能恢复无限回查，详见[订单自动回查时限](decisions/订单自动回查时限.md)。本轮未升级现有部署。
 

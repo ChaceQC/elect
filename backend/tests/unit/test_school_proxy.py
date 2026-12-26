@@ -65,21 +65,21 @@ SETTINGS = ProxySettings(
 )
 
 
-@pytest.mark.parametrize(("scheme", "proxy_type", "endpoint", "query"), [
+@pytest.mark.parametrize(("scheme", "proxy_type", "proxy_scheme", "endpoint", "query"), [
     (
-        "http", "1", "MeasureApi.ashx",
+        "http", "3", "socks5", "MeasureApi.ashx",
         "orderId=synthetic-order&action=EAPI&number=9&format=txt&type=2"
         "&jsonMeta=0&extra=first&extra=second&secret=old",
     ),
     (
-        "https", "2", "BMeasureApi.ashx",
+        "https", "2", "http", "BMeasureApi.ashx",
         "orderId=synthetic-order&action=BEAPI&number=9&format=txt&type=1"
         "&jsonMeta=0&extra=first&extra=second",
     ),
-    ("https", "2", "MeasureApi.ashx", "orderId=synthetic-order"),
+    ("https", "2", "http", "MeasureApi.ashx", "orderId=synthetic-order"),
 ])
 def test_shared_fetch_preserves_parameters_and_expires_from_request_start(
-    scheme, proxy_type, endpoint, query,
+    scheme, proxy_type, proxy_scheme, endpoint, query,
 ):
     async def run():
         clock, calls = Clock(), []
@@ -114,7 +114,7 @@ def test_shared_fetch_preserves_parameters_and_expires_from_request_start(
         assert len(calls) == 1
         assert all(lease == leases[0] for lease in leases)
         lease = leases[0]
-        assert lease.url == "http://8.8.8.8:8080"
+        assert lease.url == f"{proxy_scheme}://8.8.8.8:8080"
         assert lease.acquired_at == calls[0]
         assert lease.expires_at == calls[0] + 60
         assert store.published_ttls == [56_000]

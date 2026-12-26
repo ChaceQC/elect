@@ -29,6 +29,11 @@ class PaymentTransport:
             limits=httpx.Limits(max_connections=5),
         )
 
+    async def prepare(self, url, deadline):
+        pools = self.proxy_pool or getattr(self.transport, "pools", None)
+        if pools:
+            await pools[urlsplit(str(url)).scheme].get(deadline)
+
     async def request(self, client, method, url, deadline, **kwargs):
         kwargs["extensions"] = {
             **kwargs.get("extensions", {}),
@@ -38,8 +43,12 @@ class PaymentTransport:
         try:
             async with asyncio.timeout(deadline.remaining()):
                 return await self._request(client, method, url, deadline, kwargs)
-        except (TimeoutError, httpx.HTTPError):
+        except (TimeoutError, httpx.TimeoutException):
             raise ApiError(504, ErrorCode.SCHOOL_TIMEOUT, "学校支付请求结果待确认", True) from None
+        except httpx.HTTPError:
+            raise ApiError(
+                503, ErrorCode.SCHOOL_UNAVAILABLE, "学校支付连接暂时不可用", True
+            ) from None
 
     async def _request(self, client, method, url, deadline, kwargs):
         origin = urlsplit(str(url)).hostname
@@ -47,11 +56,17 @@ class PaymentTransport:
             parsed = check_pay_url(url)
             if parsed.hostname != origin:
                 raise ApiError(502, ErrorCode.SCHOOL_PROTOCOL_CHANGED, "学校支付跨站跳转不受支持")
+            proxied = bool(self.proxy_pool or isinstance(self.transport, RotatingProxyTransport))
+            remaining = deadline.remaining()
             async with self.limiter.global_slot(deadline, pool="background"):
                 async with client.stream(
                     method,
                     url,
-                    timeout=httpx.Timeout(min(15, deadline.remaining()), connect=3, pool=2),
+                    timeout=httpx.Timeout(
+                        min(15, remaining),
+                        connect=min(6 if proxied else 3, remaining),
+                        pool=min(2, remaining),
+                    ),
                     **kwargs,
                 ) as response:
                     chunks, size = [], 0

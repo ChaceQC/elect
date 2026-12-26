@@ -72,10 +72,12 @@ class PaymentFlow:
                 elif step in {"E02", "E03"}:
                     if not self.state.side_effect_policy.payment_form_writes:
                         raise ApiError(403, ErrorCode.PAYMENT_UNAVAILABLE, "学校支付表单暂未开放")
+                    main = urljoin(url, "PayMain.aspx?prePayId=" + payload["prepay_id"])
+                    if hasattr(self.transport, "prepare"):
+                        await self.transport.prepare(main, deadline)
                     if not await self.sessions.reserve_form(command, principal, order, lease, step):
                         # 上次 dispatch 后崩溃也走此分支；绝不从 E01 重建并重发。
                         return {"qr_status": "unknown", "error_code": "PAYMENT_FORM_UNKNOWN"}
-                    main = urljoin(url, "PayMain.aspx?prePayId=" + payload["prepay_id"])
                     response = await self.transport.request(
                         client,
                         "POST",

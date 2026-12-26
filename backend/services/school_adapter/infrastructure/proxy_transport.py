@@ -2,11 +2,19 @@
 
 import httpx
 
+from .socks5 import Socks5Transport
+
 PROXY_ERRORS = (httpx.ProxyError, httpx.ConnectError, httpx.ConnectTimeout)
 
 
+def _default_factory(**kwargs):
+    if httpx.URL(kwargs["proxy"]).scheme == "socks5":
+        return Socks5Transport(kwargs["proxy"], limits=kwargs.get("limits"))
+    return httpx.AsyncHTTPTransport(**kwargs)
+
+
 class RotatingProxyTransport(httpx.AsyncBaseTransport):
-    def __init__(self, pools, *, factory=httpx.AsyncHTTPTransport):
+    def __init__(self, pools, *, factory=_default_factory):
         self.pools, self.factory, self.transports = pools, factory, {}
 
     async def handle_async_request(self, request):

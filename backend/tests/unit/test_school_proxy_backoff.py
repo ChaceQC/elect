@@ -74,7 +74,7 @@ def test_http_backoff_and_https_lease_are_isolated_in_shared_store():
         def provider(request):
             proxy_type = request.url.params["type"]
             calls.append(proxy_type)
-            if proxy_type == "1":
+            if proxy_type == "3":
                 return httpx.Response(503)
             return httpx.Response(200, json={
                 "status": "success", "data": [{"ip": "8.8.8.8", "port": 8080}],
@@ -83,6 +83,8 @@ def test_http_backoff_and_https_lease_are_isolated_in_shared_store():
         transport = httpx.MockTransport(provider)
         http = ProxyPool(store, SETTINGS, scheme="http", transport=transport, clock=clock)
         https = ProxyPool(store, SETTINGS, scheme="https", transport=transport, clock=clock)
+        assert http.lease_key == "school_adapter:proxy:socks5:lease"
+        assert https.lease_key == "school_adapter:proxy:https:lease"
         assert http.lock_key != https.lock_key
         with pytest.raises(ApiError):
             await http.get(Deadline(1))
@@ -91,7 +93,7 @@ def test_http_backoff_and_https_lease_are_isolated_in_shared_store():
             await http.get(Deadline(1))
         assert caught.value.retry_after_seconds == 5
         assert await https.get(Deadline(1)) == lease
-        assert calls == ["1", "2"]
+        assert calls == ["3", "2"]
 
     asyncio.run(run())
 

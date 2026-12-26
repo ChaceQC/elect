@@ -279,7 +279,8 @@ def test_payment_redirect_selects_proxy_per_url_and_reuses_each_lease():
             })
 
         def handler(proxy, request):
-            calls.append((request.url.scheme, httpx.URL(proxy).port))
+            parsed = httpx.URL(proxy)
+            calls.append((request.url.scheme, parsed.scheme, parsed.port))
             if len(calls) == 1:
                 target = request.url.copy_with(scheme="https")
                 return httpx.Response(302, headers={"location": str(target)})
@@ -299,8 +300,12 @@ def test_payment_redirect_selects_proxy_per_url_and_reuses_each_lease():
             deadline = Deadline(2)
             await transport.request(client, "GET", url, deadline)
             await transport.request(client, "GET", url, deadline)
-        assert types == ["1", "2"]
-        assert calls == [("http", 8001), ("https", 8002), ("http", 8001)]
+        assert types == ["3", "2"]
+        assert calls == [
+            ("http", "socks5", 8003),
+            ("https", "http", 8002),
+            ("http", "socks5", 8003),
+        ]
         assert len(options) == 2 and not deadline.proxy_retry_used
 
     asyncio.run(verify())

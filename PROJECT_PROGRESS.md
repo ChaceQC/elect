@@ -1,3 +1,36 @@
+## 2026-12-26 · 0.23.9 易代理 HTTP 支付改走 SOCKS5 并修复建连超时与提交前误锁
+
+### 已完成
+
+- 排查 0.23.7/0.23.8 开启易代理后新建订单仍取码失败的根因。对照实测多个易代理节点证实：`type=1`（HTTP）与 `type=2`（HTTPS）节点对携带任意 `Content-Type` 请求头的明文 HTTP 请求均直接返回 `407 Proxy Authentication Required`（即使对 `cwcwx.hbue.edu.cn` 发只读 GET 只要带 `Content-Type` 即返回 407，不带则返回 200）；经 `CONNECT :80` 隧道发带 `Content-Type` 明文请求也会被断开。因而支付流程 E01（无 `Content-Type` GET）成功后，E02（必带 `Content-Type: application/x-www-form-urlencoded; charset=UTF-8` 的明文 POST）必然失败，并因提前登记 `dispatched` 而把订单永久锁成 `qr_status=unknown`。此外，易代理节点连接/握手常达 3–6 秒，触发原 `connect=3` 超时（影响取码及 D04 回查）；`PaymentTransport` 也将全部 `httpx.HTTPError` 笼统映射为 `SCHOOL_TIMEOUT`。
+- 实测易代理公开文档 `type=3`（SOCKS5）在传输层转发明文 HTTP，不拦截 `Content-Type`，可正常通过带大 `__VIEWSTATE` 表单、Cookie、Referer 和 `Content-Type` 的 HTTP POST 及 `cwcwx.hbue.edu.cn` 读取。
+- 新增无第三方依赖的 RFC 1928 异步传输 `backend/services/school_adapter/infrastructure/socks5.py`（使用远端域名解析、受单次 `connect` 超时约束、异常统一映射为 `httpx.ProxyError`/`ConnectTimeout` 并在失败时关闭流）。
+- 更新 `proxy.py`、`proxy_transport.py`：HTTP 目标改提 `type=3` 并生成 `socks5://` 租约，独立存放在 `school_adapter:proxy:socks5:*` 命名空间，与 0.23.7 残留 `http` 键隔离并校验缓存租约协议前缀；HTTPS 目标继续使用 `type=2` 与 `school_adapter:proxy:https:*`。
+- 更新 `payment_transport.py`、`transport.py`、`payment_flow.py`：代理模式下将 `connect` 超时由 3 秒放宽至 6 秒（仍不超过原操作 `deadline`），直连保持 3 秒；`PaymentTransport.request` 区分超时（`504 SCHOOL_TIMEOUT`）与非超时连接/代理错误（`503 SCHOOL_UNAVAILABLE`）；E02/E03 在调用 `reserve_form` 登记 `dispatched` 之前先通过 `prepare()` 确认可取得有效代理租约，代理提取失败时返回可重试 `failed` 而非锁定 `unknown`，已登记发送后仍严格不自动重放 POST。
+- 前后端版本与锁文件同步至 `0.23.9`，同步公开模板注释、AGENTS、README 与架构/决策/部署文档；仓库无 `AGENT.md`。无新增依赖、配置项、密钥、API 字段或数据库迁移。
+
+### 进行中
+
+- 无进行中实现项。
+
+### 阻塞与风险
+
+- 源码与只读实测无阻塞。本轮未新建真实学校订单（D01）或提交真实支付表单（E02/E03），也未升级现有线上部署；真实易代理 SOCKS5 全流程取码需在用户更新部署后或获得单独建单授权后验证。若线上环境的 `ELECT_SCHOOL_PROXY_API_URL` 未附带 `jsonMeta=1111`，代理仍按 60 秒兜底缓存而非供应商返回的真实过期时间。
+
+### 下一步
+
+- 用户在部署机拉取 `dev` 最新提交并重建 `school-adapter` 镜像后，先以一笔新订单核对 E01–E04 取码与 D04 回查（建议同时确认 `ELECT_SCHOOL_PROXY_API_URL` 包含 `jsonMeta=1111`）；旧的 `qr_status=unknown` 订单仍保留未知状态不会自动重放，可按原流程取消后再发起新订单。
+
+### 主要文件或模块
+
+- `backend/services/school_adapter/infrastructure/socks5.py`、`proxy.py`、`proxy_transport.py`、`payment_transport.py`、`transport.py`、`application/payment_flow.py`；对应单元测试、版本号、模板注释与代理决策文档。
+
+### 验证
+
+- Windows Python 3.12.10 定向单元测试 143 项通过（覆盖全部 `test_school_*.py`、`test_payment_polling_roles.py`、`test_payment_check_window_rules.py`，含新增 `test_school_proxy_socks5.py`）；`test_payment_records`/`test_payment_history` 因本机 Windows venv 缺少 `tzdata` 未在本机收集。
+- 使用正式 `ProxyPool`、`RotatingProxyTransport`、`Socks5Transport`、`PaymentTransport` 与 `SchoolTransport` 对真实易代理执行严格只读验证：`type=3` 访问 `http://cwcwx.hbue.edu.cn/zhifu/payAccept.aspx`（含携带 `Content-Type` 复用租约）均返回 200（0.30–0.55 秒），`type=3` 向 `http://httpbin.org/post` 发送 8KB `__VIEWSTATE` 表单 + `Content-Type` + `Cookie` + `Referer` 返回 200 且回显完整，`type=2` 访问 `https://sdgl.hbue.edu.cn/api/getInfo` 返回 200（0.61 秒）；4 个抽样 `type=3` 节点访问 `cwcwx` 全部返回 200（0.28–1.37 秒）；`auth.txt` 经 `type=2` 只读登录、B02 与 D04 查询通过。未创建任何订单、未提交学校支付表单、未记录或输出任何密钥/账号/代理 IP。
+- Ruff 检查、uv 离线锁检查、前后端版本对齐、模板仅注释变更与 `git diff --check` 通过。
+
 ## 2026-12-21 · 0.23.8 后端 Docker 构建默认使用清华 PyPI 镜像
 
 ### 已完成

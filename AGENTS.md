@@ -1,5 +1,7 @@
 # AGENTS.md
 
+0.23.9 易代理 HTTP/HTTPS 节点对带 Content-Type 的明文 HTTP 请求返回 407，导致支付表单 E02/E03 无法通过 type=1 提交；Adapter 对 HTTP 目标改提 SOCKS5（type=3）并内置无新增依赖的 RFC 1928 异步传输，独立存放在 school_adapter:proxy:socks5:*，HTTPS 仍用 type=2。代理建连超时放宽至 6 秒（不超原 deadline）；PaymentTransport 区分超时（SCHOOL_TIMEOUT）与连接故障（SCHOOL_UNAVAILABLE）；E02/E03 在登记 dispatched 前先预检代理租约，代理提取失败不再把订单锁成 unknown。原 POST 不重放、一次换 IP 重试及单一提取链接不变，无新依赖、迁移或 API 字段，现有部署未升级。见 docs/decisions/学校代理与小时批次采集.md。
+
 0.23.8 后端 Docker 构建默认使用清华 PyPI 镜像。用 `--build-arg UV_DEFAULT_INDEX=https://pypi.org/simple` 切回官方源。仅在构建阶段替换锁文件副本中的索引和下载地址，保留版本、哈希与两次 `uv sync --locked` 校验。宿主机锁文件保留官方源。见 docs/Docker部署配置说明.md。
 
 0.23.7 学校代理按目标 URL 逐跳选择 HTTP（type=1）或 HTTPS（type=2）。覆盖 0.23.1 只拼接密钥的旧规则，提取时设置 type 和 secret，保留其余参数。两类代理的 Redis 租约、提取锁和失败退避独立，原截止时间、一次换 IP 重试和 POST 不重放保持。无新配置、迁移或 API 字段。见 docs/decisions/学校代理与小时批次采集.md。
